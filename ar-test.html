@@ -104,6 +104,10 @@
   renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.setClearColor(0x000000, 0);
+  renderer.domElement.style.position = 'fixed';
+  renderer.domElement.style.left = '0';
+  renderer.domElement.style.top = '0';
+  renderer.domElement.style.zIndex = '2';
   document.body.appendChild(renderer.domElement);
 
   scene.add(new THREE.AmbientLight(0xffffff, 0.85));
@@ -111,22 +115,35 @@
 
   var cubeGroup = new THREE.Group();
   var box = new THREE.Mesh(
-    new THREE.BoxGeometry(0.9, 0.9, 0.9),
+    new THREE.BoxGeometry(0.46, 0.46, 0.46),
     new THREE.MeshStandardMaterial({ color: 0x38f6ff, emissive: 0x0a4b5e, metalness: 0.35, roughness: 0.35 })
   );
-  box.position.y = 0.45;
+  box.position.y = 0.23;
   cubeGroup.add(box);
   var base = new THREE.Mesh(
-    new THREE.RingGeometry(0.42, 0.56, 32),
+    new THREE.RingGeometry(0.28, 0.34, 32),
     new THREE.MeshBasicMaterial({ color: 0xff3ba7, side: THREE.DoubleSide, transparent: true, opacity: 0.9 })
   );
   base.rotation.x = -Math.PI / 2; base.position.y = 0.01;
   cubeGroup.add(base);
 
+  function fitVideo() {
+    if (!arSource || !arSource.domElement) return;
+    var v = arSource.domElement;
+    v.style.position = 'fixed';
+    v.style.left = '0';
+    v.style.top = '0';
+    v.style.width = '100%';
+    v.style.height = '100%';
+    v.style.objectFit = 'cover';
+    v.style.zIndex = '1';
+    v.style.background = '#000';
+  }
+
   function onResize() {
     if (!arSource) return;
-    arSource.onResizeElement();
-    arSource.copyElementSizeTo(renderer.domElement);
+    fitVideo();
+    renderer.setSize(window.innerWidth, window.innerHeight);
     if (arContext && arContext.arController !== null) {
       arSource.copyElementSizeTo(arContext.arController.canvas);
     }
@@ -178,6 +195,7 @@
     arSource.init(function onReady() {
       setCam('ok', demo ? 'DEMO FEED (synthetic)' : 'OPEN');
       el.startMsg.textContent = '';
+      fitVideo();
       setTimeout(onResize, 250);
     }, function onError(err) {
       setCam('bad', 'BLOCKED - allow the camera, then reload');
