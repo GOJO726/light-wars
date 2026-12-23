@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+<meta name="screen-orientation" content="landscape" />
 <meta name="theme-color" content="#04060d" />
 <meta name="mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -39,14 +40,18 @@
       <button id="fireBtn" class="btn-fire">FIRE</button>
     </div>
 
-    <div id="move">
-      <button id="leftBtn" class="btn-move">◀</button>
-      <button id="rightBtn" class="btn-move">▶</button>
-    </div>
+    <div id="stick"><div id="stickKnob"></div></div>
 
     <button id="recenterBtn" class="btn-small">⟲ AIM CENTER</button>
+    <button id="settingsBtn" class="btn-small">⚙ SETTINGS</button>
     <button id="leaveBtn" class="btn-small">EXIT</button>
 
+    <div id="scope" class="hidden">
+      <div class="scope-lens"></div>
+      <div class="scope-x"></div>
+      <div class="scope-y"></div>
+    </div>
+    <div id="killconfirm" class="hidden">TAGGED OUT</div>
     <div id="dmgflash"></div>
     <div id="deadOverlay" class="hidden"><span>TAGGED</span><small>respawning…</small></div>
   </div>
@@ -62,15 +67,12 @@
       </label>
 
       <div class="guns" id="gunPicker">
-        <button class="gun" data-gun="viper">
-          <b>VIPER</b><small>balanced · 5 hits</small>
-        </button>
-        <button class="gun" data-gun="onyx">
-          <b>ONYX</b><small>heavy · 2 hits</small>
-        </button>
-        <button class="gun" data-gun="volt">
-          <b>VOLT</b><small>rapid · 10 hits</small>
-        </button>
+        <button class="gun" data-gun="viper"></button>
+        <button class="gun" data-gun="onyx"></button>
+        <button class="gun" data-gun="volt"></button>
+        <button class="gun" data-gun="breaker"></button>
+        <button class="gun" data-gun="marksman"></button>
+        <button class="gun" data-gun="longbow"></button>
       </div>
 
       <div class="row">
@@ -114,11 +116,24 @@
     </div>
   </div>
 
-  <div id="rotateHint" class="hidden">Hold the phone upright, like a gun.</div>
+  <div id="camnotice" class="hidden"></div>
+  <div id="rotateHint" class="hidden">Turn the phone sideways to play.</div>
+
+  <div id="settings" class="hidden">
+    <div class="set-inner">
+      <h2>SETTINGS</h2>
+      <label class="setrow"><span>Gyro aim</span><button class="toggle" id="setGyro">ON</button></label>
+      <label class="setrow"><span>Invert gyro (look up = tilt down)</span><button class="toggle" id="setInvert">OFF</button></label>
+      <label class="setrow"><span>Gyro sensitivity</span><input type="range" id="setGyroSens" min="30" max="200" step="10" /></label>
+      <label class="setrow"><span>Look sensitivity</span><input type="range" id="setLookSens" min="30" max="200" step="10" /></label>
+      <label class="setrow"><span>Sound</span><button class="toggle" id="setSound">ON</button></label>
+      <div class="row"><button id="settingsClose" class="primary">DONE</button></div>
+    </div>
+  </div>
 
   <script type="importmap">
     { "imports": { "three": "./three.module.min.js" } }
   </script>
-  <script type="module" src="./app3.js"></script>
+  <script type="module" src="./app4.js"></script>
 </body>
 </html>
