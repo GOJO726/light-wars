@@ -292,8 +292,11 @@
 
   /* ---------- feature-tracking meter: opencv.js ORB on a live frame ---------- */
   var cvLoading = null;
+  function cvOk() {
+    try { return !!(window.cv && window.cv.Mat); } catch (e) { return false; }
+  }
   function loadOpenCV() {
-    if (window.cv && window.cv.Mat) return Promise.resolve(window.cv);
+    if (cvOk()) return Promise.resolve(window.cv);
     if (cvLoading) return cvLoading;
     cvLoading = new Promise(function (resolve, reject) {
       var sc = document.createElement('script');
@@ -304,7 +307,7 @@
       /* the build defines cv early and finishes its wasm later: poll for the runtime */
       var t0 = Date.now();
       (function wait() {
-        if (window.cv && window.cv.Mat) return resolve(window.cv);
+        if (cvOk()) return resolve(window.cv);
         if (Date.now() - t0 > 120000) return reject(new Error('opencv.js timed out'));
         setTimeout(wait, 250);
       })();
@@ -324,7 +327,9 @@
 
   function bench() {
     el.orbOut.textContent = 'loading opencv.js (about 10 MB, one time)...';
-    loadOpenCV().then(function (cv) {
+    var p;
+    try { p = loadOpenCV(); } catch (e) { el.orbOut.textContent = 'opencv.js did not load: ' + (e && e.message || e); return; }
+    p.then(function (cv) {
       el.orbOut.textContent = 'measuring...';
       var out = [];
       var sizes = [[640, 480], [320, 240]];
