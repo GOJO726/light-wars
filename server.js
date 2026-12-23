@@ -11,7 +11,7 @@ const PUB = __dirname;
 /* ---------- arena constants (must match public/app.js ARENA) ---------- */
 const ARENA_R = 4.0;        // real-room scale: 8 m across
 const EYE_Y = 1.5;
-const BODY_R = 0.55;
+const BODY_R = 0.30;      // matches the drawn torso (capsule r=0.26-0.28)
 const BODY_TOP = 1.85;
 const BODY_TOP_CROUCH = 1.15;
 const EYE_Y_CROUCH = 0.95;
@@ -61,6 +61,38 @@ function spreadDir(d, spread) {
 
 /* no virtual cover: the real room is the map */
 const COVER = [];
+
+/* ---------- walls you can actually hide behind ---------- */
+const WALL_T = 0.16;         // thickness (m)
+const WALL_H = 2.0;          // height (m): taller than a standing player's eye line
+function wallSeg(cx, cz, angle, len) {
+  const hx = Math.cos(angle) * len / 2, hz = Math.sin(angle) * len / 2;
+  return { ax: +(cx - hx).toFixed(3), az: +(cz - hz).toFixed(3), bx: +(cx + hx).toFixed(3), bz: +(cz + hz).toFixed(3), h: WALL_H, th: WALL_T };
+}
+const WALLS = [
+  wallSeg(0, 1.9, 0, 2.4),
+  wallSeg(-2.0, -1.1, Math.PI / 3, 1.9),
+  wallSeg(2.0, -1.1, -Math.PI / 3, 1.9),
+];
+/* ray vs wall segment: distance along the ray, or Infinity */
+function rayWall(ox, oz, dx, dz, w) {
+  const ex = w.bx - w.ax, ez = w.bz - w.az;
+  const den = dx * ez - dz * ex;
+  if (Math.abs(den) < 1e-9) return Infinity;
+  const qx = w.ax - ox, qz = w.az - oz;
+  const t = (qx * ez - qz * ex) / den;
+  const u = (qx * dz - qz * dx) / den;
+  if (t <= 0 || u < 0 || u > 1) return Infinity;
+  return t;
+}
+/* nearest point on a wall to a point (for walking collision) */
+function wallClosest(px, pz, w) {
+  const ex = w.bx - w.ax, ez = w.bz - w.az;
+  const L2 = ex * ex + ez * ez || 1;
+  let u = ((px - w.ax) * ex + (pz - w.az) * ez) / L2;
+  u = Math.max(0, Math.min(1, u));
+  return { x: w.ax + ex * u, z: w.az + ez * u };
+}
 
 /* ---------- helpers ---------- */
 function pos(angle) { return { x: Math.cos(angle) * ARENA_R, z: Math.sin(angle) * ARENA_R }; }
@@ -145,6 +177,16 @@ function resolveCollision(x, z) {
       else { x = c.x + (dx / d) * min; z = c.z + (dz / d) * min; }
     }
   }
+  for (const w of WALLS) {
+    const c = wallClosest(x, z, w);
+    const dx = x - c.x, dz = z - c.z;
+    const d = Math.hypot(dx, dz);
+    const min = w.th / 2 + BODY_PAD;
+    if (d < min) {
+      if (d < 1e-4) { x = c.x + min; z = c.z; }
+      else { x = c.x + (dx / d) * min; z = c.z + (dz / d) * min; }
+    }
+  }
   const r = Math.hypot(x, z);
   if (r > ARENA_BOUND) { x = (x / r) * ARENA_BOUND; z = (z / r) * ARENA_BOUND; }
   return { x, z };
@@ -188,6 +230,7 @@ function roomState(room) {
     winner: room.winner,
     players: publicPlayers(room),
     cover: COVER,
+    walls: WALLS,
     arenaR: ARENA_R,
     maxHp: MAX_HP,
     killsToWin: KILLS_TO_WIN,
@@ -218,6 +261,21 @@ function endMatch(room, winnerId) {
 }
 
 /* ---------- shot resolution ---------- */
+/* distance along the ray where it leaves the arena cylinder (the boundary wall) */
+function rayExitCylinder(ox, oz, dx, dz, R) {
+  const a = dx * dx + dz * dz;
+  if (a < 1e-9) return Infinity;
+  const b = 2 * (ox * dx + oz * dz);
+  const c = ox * ox + oz * oz - R * R;
+  const disc = b * b - 4 * a * c;
+  if (disc <= 0) return Infinity;
+  const sq = Math.sqrt(disc);
+  const t1 = (-b + sq) / (2 * a), t2 = (-b - sq) / (2 * a);
+  const t = Math.max(t1, t2);
+  return t > 0 ? t : Infinity;
+}
+const BOUND_WALL_H = 3.0;    // the arena boundary is solid up to this height
+
 function resolveShot(room, shooter, lx, ly, lz, now) {
   const gun = GUNS[shooter.gun] || GUNS.viper;
   if (!shooter.alive || room.phase !== 'live') return;
@@ -237,19 +295,31 @@ function resolveShot(room, shooter, lx, ly, lz, now) {
     const dir = spreadDir(aim, gun.spread);
     let best = Infinity, hitPlayer = null;
 
+    /* the arena boundary is a wall: nothing beyond it can be hit */
+    const wallT = rayExitCylinder(o.x, o.z, dir.x, dir.z, ARENA_R);
+    if (wallT < best && eyeY + dir.y * wallT <= BOUND_WALL_H) { best = wallT; hitPlayer = null; }
+
+    for (const w of WALLS) {
+      const t = rayWall(o.x, o.z, dir.x, dir.z, w);
+      if (t < best && t > 0.2) {
+        const y = eyeY + dir.y * t;
+        if (y >= 0 && y <= w.h) { best = t; hitPlayer = null; }
+      }
+    }
     for (const c of COVER) {
       const t = rayCircle(o.x, o.z, dir.x, dir.z, c.x, c.z, c.r);
       if (t < best && t > 0.2) {
         const y = eyeY + dir.y * t;
-        if (y >= -0.2 && y <= c.h) { best = t; hitPlayer = null; }
+        if (y >= 0 && y <= c.h) { best = t; hitPlayer = null; }
       }
     }
     for (const p of room.players.values()) {
       if (p === shooter || !p.alive) continue;
+      const top = p.crouch ? BODY_TOP_CROUCH : BODY_TOP;
       const t = rayCircle(o.x, o.z, dir.x, dir.z, p.x, p.z, BODY_R);
       if (t < best && t > 0.2) {
         const y = eyeY + dir.y * t;
-        if (y >= -0.2 && y <= (p.crouch ? BODY_TOP_CROUCH : BODY_TOP)) { best = t; hitPlayer = p; }
+        if (y >= 0 && y <= top) { best = t; hitPlayer = p; }
       }
     }
 
