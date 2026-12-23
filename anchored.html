@@ -150,6 +150,14 @@
     var m = /[?&]shift=(-?[0-9.]+)/.exec(location.search);
     return m ? parseFloat(m[1]) : 0;      // pixels the fake marker sits off centre
   })();
+  var demoSize = (function () {
+    var m = /[?&]msize=([0-9.]+)/.exec(location.search);
+    return m ? parseFloat(m[1]) : 240;    // drawn marker size in the fake frame
+  })();
+  var demoY = (function () {
+    var m = /[?&]my=([0-9.]+)/.exec(location.search);
+    return m ? parseFloat(m[1]) : 120;    // where the fake marker sits vertically
+  })();
 
   var el = {};
   ['camDot','camText','mkDot','mkText','posDot','posText','hud','phase','timer','score','feed','hitmark',
@@ -202,6 +210,7 @@
   scene.add(markerRoot);
   var arena = new THREE.Group();          // metres, origin = room centre
   arena.scale.setScalar(1 / MARKER_M);    // marker unit -> metre
+  arena.rotation.x = Math.PI / 2;         // marker +Z is up when it lies on the floor
   markerRoot.add(arena);
 
   var arenaMeshes = { floor: null, walls: [], cover: [], avatars: {}, beams: [] };
@@ -232,7 +241,7 @@
       shape.closePath();
       floorGeo = new THREE.ShapeGeometry(shape);
       var m = new THREE.Mesh(floorGeo, new THREE.MeshBasicMaterial({ color: 0x0a2733, transparent: true, opacity: 0.42, side: THREE.DoubleSide }));
-      m.rotation.x = Math.PI / 2;       // shape xy -> world xz
+      m.rotation.x = -Math.PI / 2;      // shape xy -> world xz
       m.position.y = 0.005;
       arena.add(m);
       arenaMeshes.floor = m;
@@ -353,7 +362,7 @@
     img.onload = function () {
       var paint = function () {
         g.fillStyle = '#2b3138'; g.fillRect(0, 0, 640, 480);
-        g.drawImage(img, 200 + demoShift, 120, 240, 240);
+        g.drawImage(img, 320 - demoSize / 2 + demoShift, demoY, demoSize, demoSize);
       };
       paint();
       setInterval(paint, 100);      /* keep the stream producing frames */
@@ -431,7 +440,11 @@
     tmpM.copy(markerRoot.matrixWorld).invert();
     tmpV.set(0, 0, 0).applyMatrix4(tmpM);
     tmpF.set(0, 0, -1).transformDirection(tmpM);
-    return { x: tmpV.x * MARKER_M, y: tmpV.y * MARKER_M, z: tmpV.z * MARKER_M, fx: tmpF.x, fy: tmpF.y, fz: tmpF.z };
+    /* marker space: x,y lie on the floor and z points up; the arena is Y-up, so swap */
+    return {
+      x: tmpV.x * MARKER_M, y: tmpV.z * MARKER_M, z: -tmpV.y * MARKER_M,
+      fx: tmpF.x, fy: tmpF.z, fz: -tmpF.y,
+    };
   }
 
   var lastSent = 0, lastPose = null;
