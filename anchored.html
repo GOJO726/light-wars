@@ -166,6 +166,10 @@
     var m = /[?&]my=([0-9.]+)/.exec(location.search);
     return m ? parseFloat(m[1]) : 120;    // where the fake marker sits vertically
   })();
+  var demoLift = (function () {
+    var m = /[?&]lift=([0-9.]+)/.exec(location.search);
+    return m ? parseFloat(m[1]) : 0;      // metres to drop the room, for a fake eye height
+  })();
   var demoRot = (function () {
     var m = /[?&]rot=(-?[0-9.]+)/.exec(location.search);
     return m ? parseFloat(m[1]) * Math.PI / 180 : 0;
@@ -224,6 +228,7 @@
   arena.scale.setScalar(1 / MARKER_M);    // marker unit -> metre
   arena.rotation.x = -Math.PI / 2;        // marker +Z points into the floor, so up is -Z
   var pl = new THREE.PointLight(0x66eaff, 6, 12, 2); pl.position.set(0, 2.6, 0); arena.add(pl);
+  if (demoLift) arena.position.z = demoLift / MARKER_M;   // +Z points into the floor
   markerRoot.add(arena);
 
   var arenaMeshes = { floor: null, walls: [], cover: [], avatars: {}, beams: [] };
@@ -460,7 +465,7 @@
     tmpF.set(0, 0, -1).transformDirection(tmpM);
     /* marker space: x,y lie on the floor and z points up; the arena is Y-up, so swap */
     return {
-      x: tmpV.x * MARKER_M, y: -tmpV.z * MARKER_M, z: tmpV.y * MARKER_M,
+      x: tmpV.x * MARKER_M, y: -tmpV.z * MARKER_M + demoLift, z: tmpV.y * MARKER_M,
       fx: tmpF.x, fy: -tmpF.z, fz: tmpF.y,
     };
   }
@@ -535,7 +540,7 @@
       buildArena();
       renderLobby();
       var me = S.players.filter(function (p) { return p.id === S.myId; })[0];
-      if (me) { S.hp = me.hp; S.kills = me.kills; S.deaths = me.deaths; S.alive = me.alive; }
+      if (me) { S.hp = me.hp; S.kills = me.kills; S.deaths = me.deaths; S.alive = me.alive; S.host = !!me.host; }
       el.hpfill.style.width = Math.max(0, Math.min(100, (S.hp / 500) * 100)) + '%';
       el.hptext.textContent = Math.round(S.hp);
       el.phase.textContent = m.phase.toUpperCase();
