@@ -210,7 +210,7 @@
   scene.add(markerRoot);
   var arena = new THREE.Group();          // metres, origin = room centre
   arena.scale.setScalar(1 / MARKER_M);    // marker unit -> metre
-  arena.rotation.x = Math.PI / 2;         // marker +Z is up when it lies on the floor
+  arena.rotation.x = -Math.PI / 2;        // marker +Z points into the floor, so up is -Z
   markerRoot.add(arena);
 
   var arenaMeshes = { floor: null, walls: [], cover: [], avatars: {}, beams: [] };
@@ -442,8 +442,8 @@
     tmpF.set(0, 0, -1).transformDirection(tmpM);
     /* marker space: x,y lie on the floor and z points up; the arena is Y-up, so swap */
     return {
-      x: tmpV.x * MARKER_M, y: tmpV.z * MARKER_M, z: -tmpV.y * MARKER_M,
-      fx: tmpF.x, fy: tmpF.z, fz: -tmpF.y,
+      x: tmpV.x * MARKER_M, y: -tmpV.z * MARKER_M, z: tmpV.y * MARKER_M,
+      fx: tmpF.x, fy: -tmpF.z, fz: tmpF.y,
     };
   }
 
