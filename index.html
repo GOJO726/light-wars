@@ -134,6 +134,25 @@
   <div id="camnotice" class="hidden"></div>
   <div id="rotateHint" class="hidden">Turn the phone sideways to play.</div>
 
+  <div id="hudEditor" class="hidden">
+    <div class="he-bar"><b>HUD LAYOUT</b><span>tap a control, drag it, resize with the slider</span></div>
+    <div class="he-row" id="heVis">
+      <button class="chip" data-vis="ammo">AMMO</button>
+      <button class="chip" data-vis="hp">HEALTH</button>
+      <button class="chip" data-vis="feed">KILLFEED</button>
+      <button class="chip" data-vis="hitmark">HIT MARKER</button>
+      <button class="chip" data-vis="timer">TIMER</button>
+      <button class="chip" data-vis="crosshair">CROSSHAIR</button>
+    </div>
+    <div class="he-row">
+      <span id="heSel">no control selected</span>
+      <input type="range" id="heSize" min="48" max="140" value="88" />
+      <button id="heReset" class="chip">RESET</button>
+      <button id="heDone" class="primary small">DONE</button>
+    </div>
+    <div id="heSafe"></div>
+  </div>
+
   <div id="settings" class="hidden">
     <div class="set-inner">
       <h2>SETTINGS</h2>
@@ -142,13 +161,13 @@
       <label class="setrow"><span>Gyro sensitivity</span><input type="range" id="setGyroSens" min="30" max="200" step="10" /></label>
       <label class="setrow"><span>Look sensitivity</span><input type="range" id="setLookSens" min="30" max="200" step="10" /></label>
       <label class="setrow"><span>Sound</span><button class="toggle" id="setSound">ON</button></label>
-      <div class="row"><button id="settingsClose" class="primary">DONE</button></div>
+      <div class="row"><button id="hudEditBtn" class="ghost">EDIT HUD</button><button id="settingsClose" class="primary">DONE</button></div>
     </div>
   </div>
 
   <script type="importmap">
     { "imports": { "three": "./three.module.min.js" } }
   </script>
-  <script type="module" src="./app8.js"></script>
+  <script type="module" src="./app9.js"></script>
 </body>
 </html>
