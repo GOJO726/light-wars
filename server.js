@@ -94,6 +94,116 @@ function wallClosest(px, pz, w) {
   return { x: w.ax + ex * u, z: w.az + ez * u };
 }
 
+/* ---------- a drawn room: polygon outline, walls with a door, furniture ---------- */
+const ROOM_MAX_SIDE = 30;      // sanity bound in metres
+function seg(ax, az, bx, bz) {
+  return { ax: +ax.toFixed(3), az: +az.toFixed(3), bx: +bx.toFixed(3), bz: +bz.toFixed(3), h: WALL_H, th: WALL_T };
+}
+function sanitizeLayout(l) {
+  if (!l || !Array.isArray(l.pts)) return null;
+  var pts = [];
+  for (var i = 0; i < l.pts.length && i < 24; i++) {
+    var q = l.pts[i];
+    if (!q) continue;
+    var x = +q.x, z = +q.z;
+    if (!isFinite(x) || !isFinite(z) || Math.abs(x) > ROOM_MAX_SIDE || Math.abs(z) > ROOM_MAX_SIDE) return null;
+    var prev = pts[pts.length - 1];
+    if (prev && Math.hypot(x - prev.x, z - prev.z) < 0.25) continue;
+    pts.push({ x: x, z: z });
+  }
+  if (pts.length > 2 && Math.hypot(pts[0].x - pts[pts.length - 1].x, pts[0].z - pts[pts.length - 1].z) < 0.25) pts.pop();
+  if (pts.length < 3) return null;
+  var cx = 0, cz = 0;
+  for (var j = 0; j < pts.length; j++) { cx += pts[j].x; cz += pts[j].z; }
+  cx /= pts.length; cz /= pts.length;
+  for (var k = 0; k < pts.length; k++) { pts[k].x = +(pts[k].x - cx).toFixed(3); pts[k].z = +(pts[k].z - cz).toFixed(3); }
+  var door = (typeof l.door === 'number' && l.door >= 0 && l.door < pts.length) ? Math.floor(l.door) : -1;
+  var furn = [];
+  if (Array.isArray(l.furn)) {
+    for (var f = 0; f < l.furn.length && f < 12; f++) {
+      var o = l.furn[f];
+      if (!o) continue;
+      var ox = +o.x, oz = +o.z, orr = +o.r;
+      if (!isFinite(ox) || !isFinite(oz) || !isFinite(orr)) continue;
+      if (Math.abs(ox) > ROOM_MAX_SIDE || Math.abs(oz) > ROOM_MAX_SIDE) continue;
+      furn.push({ x: +(ox - cx).toFixed(3), z: +(oz - cz).toFixed(3), r: Math.max(0.15, Math.min(2.5, orr)), h: Math.max(0.4, Math.min(1.9, +o.h || 0.9)) });
+    }
+  }
+  return { pts: pts, door: door, furn: furn };
+}
+function layoutWalls(layout) {
+  var pts = layout.pts, walls = [];
+  for (var i = 0; i < pts.length; i++) {
+    var a = pts[i], b = pts[(i + 1) % pts.length];
+    var L = Math.hypot(b.x - a.x, b.z - a.z);
+    if (L < 0.25) continue;
+    if (i === layout.door) {
+      var g = Math.min(0.9, L * 0.5);
+      var t0 = 0.5 - g / (2 * L), t1 = 0.5 + g / (2 * L);
+      walls.push(seg(a.x, a.z, a.x + (b.x - a.x) * t0, a.z + (b.z - a.z) * t0));
+      walls.push(seg(a.x + (b.x - a.x) * t1, a.z + (b.z - a.z) * t1, b.x, b.z));
+    } else {
+      walls.push(seg(a.x, a.z, b.x, b.z));
+    }
+  }
+  return walls;
+}
+function insidePoly(x, z, pts) {
+  var inside = false;
+  for (var i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    var xi = pts[i].x, zi = pts[i].z, xj = pts[j].x, zj = pts[j].z;
+    if (((zi > z) !== (zj > z)) && (x < (xj - xi) * (z - zi) / (zj - zi) + xi)) inside = !inside;
+  }
+  return inside;
+}
+function closestOnSeg(px, pz, a, b) {
+  var ex = b.x - a.x, ez = b.z - a.z;
+  var L2 = ex * ex + ez * ez || 1;
+  var u = ((px - a.x) * ex + (pz - a.z) * ez) / L2;
+  u = Math.max(0, Math.min(1, u));
+  return { x: a.x + ex * u, z: a.z + ez * u, ex: ex, ez: ez, u: u };
+}
+/* keep a body inside the drawn room, pad away from the walls */
+function clampPoly(x, z, pts, pad) {
+  var best = null, bd = Infinity;
+  for (var i = 0; i < pts.length; i++) {
+    var c = closestOnSeg(x, z, pts[i], pts[(i + 1) % pts.length]);
+    var d = Math.hypot(x - c.x, z - c.z);
+    if (d < bd) { bd = d; best = c; }
+  }
+  if (!best) return { x: x, z: z };
+  var inside = insidePoly(x, z, pts);
+  if (inside && bd >= pad) return { x: x, z: z };
+  var L = Math.hypot(best.ex, best.ez) || 1;
+  var nx = -best.ez / L, nz = best.ex / L;
+  if (!insidePoly(best.x + nx * 0.05, best.z + nz * 0.05, pts)) { nx = -nx; nz = -nz; }
+  return { x: best.x + nx * pad, z: best.z + nz * pad };
+}
+/* distance along a ray to the room outline, skipping the door edge */
+function polyRay(ox, oz, dx, dz, pts, skip) {
+  var best = Infinity;
+  for (var i = 0; i < pts.length; i++) {
+    if (i === skip) continue;
+    var a = pts[i], b = pts[(i + 1) % pts.length];
+    var ex = b.x - a.x, ez = b.z - a.z;
+    var den = dx * ez - dz * ex;
+    if (Math.abs(den) < 1e-9) continue;
+    var qx = a.x - ox, qz = a.z - oz;
+    var t = (qx * ez - qz * ex) / den;
+    var u = (qx * dz - qz * dx) / den;
+    if (t > 0 && u >= 0 && u <= 1 && t < best) best = t;
+  }
+  return best;
+}
+function roomArena(room) {
+  return {
+    walls: room.walls || WALLS,
+    cover: room.cover || COVER,
+    poly: room.poly || null,
+    door: room.layout ? room.layout.door : -1,
+  };
+}
+
 /* ---------- helpers ---------- */
 function pos(angle) { return { x: Math.cos(angle) * ARENA_R, z: Math.sin(angle) * ARENA_R }; }
 
@@ -145,6 +255,11 @@ function newRoom(code) {
     lastTick: 0,
     winner: null,
   };
+  room.mode = 'classic';
+  room.layout = null;
+  room.walls = null;
+  room.poly = null;
+  room.cover = null;
   rooms.set(code, room);
   return room;
 }
@@ -161,14 +276,17 @@ function spawnPositions(room) {
   const base = slotAngles(ids.length);
   ids.forEach((id, i) => {
     const p = room.players.get(id);
-    p.x = Math.cos(base[i]) * 2.6;
-    p.z = Math.sin(base[i]) * 2.6;
+    let sx = Math.cos(base[i]) * 2.6, sz = Math.sin(base[i]) * 2.6;
+    if (room.poly) { const c = clampPoly(sx, sz, room.poly, BODY_PAD + WALL_T / 2); sx = c.x; sz = c.z; }
+    p.x = sx;
+    p.z = sz;
     p.lastMove = Date.now();
   });
 }
 
-function resolveCollision(x, z) {
-  for (const c of COVER) {
+function resolveCollision(room, x, z) {
+  const arena = roomArena(room);
+  for (const c of arena.cover) {
     const dx = x - c.x, dz = z - c.z;
     const d = Math.hypot(dx, dz);
     const min = c.r + BODY_PAD;
@@ -177,7 +295,7 @@ function resolveCollision(x, z) {
       else { x = c.x + (dx / d) * min; z = c.z + (dz / d) * min; }
     }
   }
-  for (const w of WALLS) {
+  for (const w of arena.walls) {
     const c = wallClosest(x, z, w);
     const dx = x - c.x, dz = z - c.z;
     const d = Math.hypot(dx, dz);
@@ -186,6 +304,10 @@ function resolveCollision(x, z) {
       if (d < 1e-4) { x = c.x + min; z = c.z; }
       else { x = c.x + (dx / d) * min; z = c.z + (dz / d) * min; }
     }
+  }
+  if (arena.poly) {
+    const c = clampPoly(x, z, arena.poly, BODY_PAD + WALL_T / 2);
+    return { x: c.x, z: c.z };
   }
   const r = Math.hypot(x, z);
   if (r > ARENA_BOUND) { x = (x / r) * ARENA_BOUND; z = (z / r) * ARENA_BOUND; }
@@ -197,7 +319,7 @@ function pickRespawnPos(room, p) {
   let best = { x: 0, z: 2.6 }, bestScore = -1;
   for (let i = 0; i < 16; i++) {
     const a = Math.random() * Math.PI * 2;
-    const cand = resolveCollision(Math.cos(a) * 6.2, Math.sin(a) * 6.2);
+    const cand = resolveCollision(room, Math.cos(a) * 6.2, Math.sin(a) * 6.2);
     let minD = 99;
     for (const t of taken) minD = Math.min(minD, Math.hypot(t.x - cand.x, t.z - cand.z));
     if (minD > bestScore) { bestScore = minD; best = cand; }
@@ -229,9 +351,12 @@ function roomState(room) {
     endsAt: room.endsAt,
     winner: room.winner,
     players: publicPlayers(room),
-    cover: COVER,
-    walls: WALLS,
-    arenaR: ARENA_R,
+    cover: room.cover || COVER,
+    walls: room.walls || WALLS,
+    poly: room.poly || null,
+    door: room.layout ? room.layout.door : -1,
+    mode: room.mode || 'classic',
+    arenaR: room.poly ? 0 : ARENA_R,
     maxHp: MAX_HP,
     killsToWin: KILLS_TO_WIN,
     matchMs: MATCH_MS,
@@ -287,6 +412,7 @@ function resolveShot(room, shooter, lx, ly, lz, now) {
   const len = Math.hypot(lx, ly, lz) || 1;
   const aim = { x: lx / len, y: ly / len, z: lz / len };
 
+  const arena = roomArena(room);
   const dmgBy = new Map();     // player -> { dmg, beam, head }
   let missBeam = null;
   const pellets = gun.pellets || 1;
@@ -296,17 +422,22 @@ function resolveShot(room, shooter, lx, ly, lz, now) {
     let best = Infinity, hitPlayer = null;
 
     /* the arena boundary is a wall: nothing beyond it can be hit */
-    const wallT = rayExitCylinder(o.x, o.z, dir.x, dir.z, ARENA_R);
-    if (wallT < best && eyeY + dir.y * wallT <= BOUND_WALL_H) { best = wallT; hitPlayer = null; }
+    if (arena.poly) {
+      const pt = polyRay(o.x, o.z, dir.x, dir.z, arena.poly, arena.door);
+      if (pt < best) { best = pt; hitPlayer = null; }
+    } else {
+      const wallT = rayExitCylinder(o.x, o.z, dir.x, dir.z, ARENA_R);
+      if (wallT < best && eyeY + dir.y * wallT <= BOUND_WALL_H) { best = wallT; hitPlayer = null; }
+    }
 
-    for (const w of WALLS) {
+    for (const w of arena.walls) {
       const t = rayWall(o.x, o.z, dir.x, dir.z, w);
       if (t < best && t > 0.2) {
         const y = eyeY + dir.y * t;
         if (y >= 0 && y <= w.h) { best = t; hitPlayer = null; }
       }
     }
-    for (const c of COVER) {
+    for (const c of arena.cover) {
       const t = rayCircle(o.x, o.z, dir.x, dir.z, c.x, c.z, c.r);
       if (t < best && t > 0.2) {
         const y = eyeY + dir.y * t;
@@ -413,8 +544,9 @@ wss.on('connection', (ws) => {
         if (room.players.size >= 4) { send(ws, { t: 'error', msg: 'Room is full' }); return; }
         if (room.phase === 'live') { send(ws, { t: 'error', msg: 'Match already running' }); return; }
       }
+      if (m.mode === 'anchored' && room.phase === 'lobby') room.mode = 'anchored';
       const p = {
-        id: ws.id, ws, name, x: 0, z: 0,
+        id: ws.id, ws, name, x: 0, z: 0, anchor: null,
         hp: MAX_HP, alive: true, kills: 0, deaths: 0, ready: false,
         gun: (GUNS[m.gun] ? m.gun : 'viper'), lastShot: 0, respawnAt: 0,
         ammo: 12, lastMove: now, crouch: false,
@@ -446,7 +578,7 @@ wss.on('connection', (ws) => {
         const maxStep = MOVE_SPEED * dt * 1.25 + 0.15;   // speed ceiling + tolerance
         let nx = m.x, nz = m.z;
         if (d > maxStep) { nx = me.x + (dx / d) * maxStep; nz = me.z + (dz / d) * maxStep; }
-        const r = resolveCollision(nx, nz);
+        const r = resolveCollision(room, nx, nz);
         me.x = r.x; me.z = r.z;
         // players cannot occupy the same spot: push both apart, then re-clamp
         for (const q of room.players.values()) {
@@ -456,11 +588,11 @@ wss.on('connection', (ws) => {
           if (dd < PLAYER_GAP && dd > 1e-4) {
             const push = (PLAYER_GAP - dd) / 2;
             me.x += (ddx / dd) * push; me.z += (ddz / dd) * push;
-            const qq = resolveCollision(q.x - (ddx / dd) * push, q.z - (ddz / dd) * push);
+            const qq = resolveCollision(room, q.x - (ddx / dd) * push, q.z - (ddz / dd) * push);
             q.x = qq.x; q.z = qq.z;
           }
         }
-        const rc = resolveCollision(me.x, me.z);
+        const rc = resolveCollision(room, me.x, me.z);
         me.x = rc.x; me.z = rc.z;
         break;
       }
@@ -469,6 +601,27 @@ wss.on('connection', (ws) => {
           resolveShot(room, me, m.dx, m.dy, m.dz, now);
         }
         break;
+      case 'layout': {
+        /* the host draws the room once; both phones play the same walls */
+        if (me.id !== room.hostId || room.phase !== 'lobby') break;
+        const lay = sanitizeLayout(m.layout);
+        if (!lay) { room.layout = null; room.walls = null; room.poly = null; room.cover = null; }
+        else {
+          room.layout = lay;
+          room.walls = layoutWalls(lay);
+          room.poly = lay.pts;
+          room.cover = lay.furn;
+        }
+        broadcast(room, roomState(room));
+        break;
+      }
+      case 'anchor': {
+        /* where this phone sits in the marker frame, so both sides agree on the room */
+        if (typeof m.x === 'number' && typeof m.z === 'number' && isFinite(m.x) && isFinite(m.z)) {
+          me.anchor = { x: +m.x.toFixed(2), z: +m.z.toFixed(2), yaw: +(+m.yaw || 0).toFixed(2), at: now };
+        }
+        break;
+      }
       case 'start':
         if (me.id === room.hostId && room.phase === 'lobby' && room.players.size >= 1) startMatch(room);
         break;
