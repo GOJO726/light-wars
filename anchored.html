@@ -1,0 +1,788 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" />
+<meta name="theme-color" content="#04060d" />
+<title>LIGHT WARS - anchored</title>
+<style>
+  :root{--cyan:#38f6ff;--mag:#ff3ba7;--ok:#39e58c;--bad:#ff5a5a;--amber:#ffc53b}
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:#04060d;color:#eaf6ff;overflow:hidden;
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-tap-highlight-color:transparent}
+  canvas{display:block}
+  #gl{position:fixed;inset:0;z-index:2}
+  .hidden{display:none!important}
+  .panel{background:rgba(6,12,20,.86);border:1px solid rgba(56,246,255,.35);border-radius:12px;backdrop-filter:blur(6px)}
+  #status{position:fixed;left:8px;top:calc(8px + env(safe-area-inset-top));z-index:20;padding:8px 10px;font-size:12px;line-height:1.5;max-width:min(60vw,340px)}
+  #status b{font-size:11px;letter-spacing:.3em;color:#9fe9f5;display:block;margin-bottom:4px}
+  .dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#55606c;margin-right:6px;vertical-align:middle}
+  .ok{color:var(--ok)} .bad{color:var(--bad)} .wait{color:var(--amber)}
+  #menu,#lobby{position:fixed;inset:0;z-index:30;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;
+    background:radial-gradient(circle at 50% 35%,#0a1c2b,#04060d 72%);padding:20px;text-align:center}
+  h1{margin:0;font-size:20px;letter-spacing:.18em}
+  h1 span{color:var(--cyan)}
+  p.sub{margin:0;font-size:12px;color:#a8c2d0;max-width:34ch;line-height:1.5}
+  input{font:600 15px/1 inherit;letter-spacing:.12em;text-align:center;background:#08131d;color:#eaf6ff;
+    border:1px solid rgba(56,246,255,.35);border-radius:10px;padding:13px 14px;width:min(78vw,260px)}
+  button{font:800 14px/1 inherit;letter-spacing:.16em;border:0;border-radius:999px;padding:15px 26px;color:#04060d;
+    background:linear-gradient(180deg,#7df9ff,#22c9e0);box-shadow:0 8px 24px rgba(56,246,255,.28)}
+  button.ghost{background:transparent;color:#cdeaf5;border:1px solid rgba(56,246,255,.4);box-shadow:none}
+  button.small{font-size:12px;padding:11px 16px}
+  button:disabled{opacity:.45}
+  .row{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+  #hud{position:fixed;inset:0;z-index:10;pointer-events:none}
+  #topbar{position:absolute;top:calc(8px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);
+    display:flex;gap:10px;align-items:center;font:800 15px/1 inherit;letter-spacing:.1em}
+  #topbar .chip{background:rgba(6,12,20,.8);border:1px solid rgba(56,246,255,.3);border-radius:999px;padding:7px 12px}
+  #feed{position:absolute;top:calc(46px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);
+    display:flex;flex-direction:column;align-items:center;gap:5px;font-size:12px;font-weight:700}
+  #feed div{background:rgba(3,10,18,.7);border-left:2px solid var(--mag);padding:4px 9px;border-radius:3px}
+  #cross{position:absolute;left:50%;top:50%;width:26px;height:26px;transform:translate(-50%,-50%);
+    border:2px solid rgba(120,240,255,.85);border-radius:50%}
+  #cross:after{content:'';position:absolute;left:50%;top:50%;width:4px;height:4px;margin:-2px 0 0 -2px;background:#7df9ff;border-radius:50%}
+  #hitmark{position:absolute;left:50%;top:50%;width:40px;height:40px;transform:translate(-50%,-50%) rotate(45deg);opacity:0;
+    border:2px solid #ff4f8f}
+  #hitmark.on{opacity:1;transition:none}
+  #hp{position:absolute;left:14px;bottom:calc(16px + env(safe-area-inset-bottom));font:800 13px/1 inherit}
+  #hpbar{width:130px;height:9px;border-radius:6px;background:#0d2230;margin-top:6px;overflow:hidden}
+  #hpbar i{display:block;height:100%;width:100%;background:linear-gradient(90deg,#39e58c,#7df9ff)}
+  #ammo{position:absolute;left:150px;bottom:calc(14px + env(safe-area-inset-bottom));font:800 22px/1 inherit;color:#ffd98a}
+  #fire{position:absolute;right:16px;bottom:calc(18px + env(safe-area-inset-bottom));width:104px;height:104px;border-radius:50%;
+    pointer-events:auto;font-size:15px;background:radial-gradient(circle at 40% 35%,#ff8fc4,#ff3ba7);color:#12000a}
+  #aimb{position:absolute;right:34px;bottom:calc(132px + env(safe-area-inset-bottom));pointer-events:auto;font-size:11px;padding:11px 16px}
+  #dead{position:fixed;inset:0;z-index:18;display:flex;flex-direction:column;align-items:center;justify-content:center;
+    background:rgba(20,0,10,.72);font:800 26px/1.2 inherit;letter-spacing:.14em;color:#ff8fd0}
+  #map{position:fixed;inset:0;z-index:40;background:rgba(4,6,13,.96);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:14px}
+  #mapc{background:#08131d;border:1px solid rgba(56,246,255,.35);border-radius:12px;touch-action:none;width:min(92vw,460px);height:min(52vh,420px)}
+  #maphint{font-size:11.5px;color:#a8c2d0;text-align:center;max-width:40ch;line-height:1.45}
+  #toast{position:fixed;left:50%;bottom:calc(86px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:22;
+    font:700 12px/1.4 inherit;background:rgba(6,12,20,.9);border:1px solid rgba(255,197,59,.5);color:#ffd98a;
+    padding:9px 13px;border-radius:10px;max-width:88vw;text-align:center}
+</style>
+</head>
+<body>
+
+<div id="status" class="panel">
+  <b>ANCHORED AR</b>
+  <div><span class="dot" id="camDot"></span><span id="camText">camera: not started</span></div>
+  <div><span class="dot" id="mkDot"></span><span id="mkText">marker: waiting</span></div>
+  <div><span class="dot" id="posDot"></span><span id="posText">position: -</span></div>
+</div>
+
+<div id="hud" class="hidden">
+  <div id="topbar">
+    <span class="chip" id="phase">LOBBY</span>
+    <span class="chip" id="timer">4:00</span>
+    <span class="chip" id="score">0 : 0</span>
+  </div>
+  <div id="feed"></div>
+  <div id="cross"></div>
+  <div id="hitmark"></div>
+  <div id="hp"><span id="hptext">500</span><div id="hpbar"><i id="hpfill"></i></div></div>
+  <div id="ammo">12</div>
+  <button id="aimb" class="ghost small">AIM</button>
+  <button id="fire">FIRE</button>
+</div>
+
+<div id="dead" class="hidden">TAGGED<br><span style="font-size:13px;letter-spacing:.2em">respawning</span></div>
+
+<div id="menu">
+  <h1>LIGHT <span>WARS</span> AR</h1>
+  <p class="sub">Put a Hiro marker on the floor, open this page on both phones, tap READY while the marker is in view. The arena is drawn on your real floor.</p>
+  <input id="nameIn" maxlength="12" placeholder="YOUR NAME" autocomplete="off" />
+  <div class="row">
+    <button id="createBtn">CREATE ROOM</button>
+    <button id="mapBtn" class="ghost small">DRAW MY ROOM</button>
+  </div>
+  <div class="row">
+    <input id="codeIn" maxlength="4" placeholder="CODE" style="width:120px" />
+    <button id="joinBtn" class="ghost">JOIN</button>
+  </div>
+  <button id="startAr" class="ghost small">START CAMERA</button>
+  <p class="sub" id="menuMsg"></p>
+  <p class="sub"><a href="./ar-test.html" style="color:#38f6ff">camera + marker test page</a> &nbsp;·&nbsp; <a href="./" style="color:#38f6ff">classic game</a></p>
+</div>
+
+<div id="lobby" class="hidden">
+  <h1>ROOM <span id="lobbyCode">----</span></h1>
+  <p class="sub" id="lobbyMsg">Both phones must see the marker and tap READY.</p>
+  <div id="lobbyPlayers" style="font:700 13px/1.7 inherit"></div>
+  <div class="row">
+    <button id="readyBtn">READY (MARKER IN VIEW)</button>
+  </div>
+  <div class="row">
+    <button id="mapBtn2" class="ghost small">DRAW MY ROOM</button>
+    <button id="startBtn" class="small">START MATCH</button>
+    <button id="leaveBtn" class="ghost small">LEAVE</button>
+  </div>
+</div>
+
+<div id="map" class="hidden">
+  <h1 style="font-size:15px">DRAW YOUR ROOM</h1>
+  <p id="maphint">Drag a corner to move it. Tap an edge to select it, then add a corner or put the door there. Furniture mode drops a block you can drag.</p>
+  <canvas id="mapc" width="900" height="700"></canvas>
+  <div class="row">
+    <button id="mapAddCorner" class="ghost small">ADD CORNER</button>
+    <button id="mapDoor" class="ghost small">DOOR HERE</button>
+    <button id="mapFurn" class="ghost small">FURNITURE</button>
+    <button id="mapRect" class="ghost small">RECTANGLE</button>
+  </div>
+  <div class="row">
+    <button id="mapSave" class="small">SAVE</button>
+    <button id="mapClear" class="ghost small">CLEAR</button>
+    <button id="mapClose" class="ghost small">CLOSE</button>
+  </div>
+</div>
+
+<div id="toast" class="hidden"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/AR-js-org/AR.js@3.4.5/three.js/build/ar-threex.js"></script>
+<script>
+(function () {
+  'use strict';
+  var CDN = 'https://cdn.jsdelivr.net/gh/AR-js-org/AR.js@3.4.5/';
+  var MARKER_M = 0.15;               // printed Hiro marker side, metres
+  var ARENA_R = 4.0;
+  var demo = /[?&]demo=1/.test(location.search);
+
+  var el = {};
+  ['camDot','camText','mkDot','mkText','posDot','posText','hud','phase','timer','score','feed','hitmark',
+   'hptext','hpfill','ammo','fire','aimb','dead','menu','lobby','lobbyCode','lobbyMsg','lobbyPlayers',
+   'readyBtn','startBtn','leaveBtn','mapBtn','mapBtn2','map','mapc','maphint','mapAddCorner','mapDoor',
+   'mapFurn','mapRect','mapSave','mapClear','mapClose','nameIn','codeIn','createBtn','joinBtn','startAr',
+   'menuMsg','toast'].forEach(function (id) { el[id] = document.getElementById(id); });
+
+  var S = {
+    ws: null, myId: null, room: '', host: false, phase: 'menu',
+    hp: 500, ammo: 12, alive: true, kills: 0, deaths: 0,
+    players: [], pos: { x: 0, z: 0 }, yaw: 0, markerSeen: 0, anchored: false,
+    layout: null, walls: null, poly: null, cover: null,
+  };
+
+  /* ---------------- room layout store ---------------- */
+  function loadLayout() {
+    try {
+      var raw = localStorage.getItem('lw.arroom');
+      if (!raw) return null;
+      var o = JSON.parse(raw);
+      if (!o || !Array.isArray(o.pts) || o.pts.length < 3) return null;
+      return o;
+    } catch (e) { return null; }
+  }
+  function saveLayout(o) {
+    try { if (o) localStorage.setItem('lw.arroom', JSON.stringify(o)); else localStorage.removeItem('lw.arroom'); } catch (e) {}
+    S.layout = o;
+    if (S.ws && S.ws.readyState === 1 && S.host && S.phase === 'lobby') {
+      S.ws.send(JSON.stringify({ t: 'layout', layout: o }));
+    }
+  }
+  S.layout = loadLayout();
+
+  /* ---------------- three ---------------- */
+  var scene = new THREE.Scene();
+  var camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.05, 400);
+  var renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  renderer.setPixelRatio(Math.min(2, devicePixelRatio || 1));
+  renderer.setSize(innerWidth, innerHeight);
+  renderer.setClearColor(0x000000, 0);
+  renderer.domElement.id = 'gl';
+  document.body.appendChild(renderer.domElement);
+
+  scene.add(new THREE.AmbientLight(0xffffff, 0.9));
+  var dl = new THREE.DirectionalLight(0xffffff, 0.75); dl.position.set(1, 4, 2); scene.add(dl);
+  var pl = new THREE.PointLight(0x66eaff, 30, 20, 2); pl.position.set(0, 4, 0); scene.add(pl);
+
+  var markerRoot = new THREE.Group();
+  scene.add(markerRoot);
+  var arena = new THREE.Group();          // metres, origin = room centre
+  arena.scale.setScalar(1 / MARKER_M);    // marker unit -> metre
+  markerRoot.add(arena);
+
+  var arenaMeshes = { floor: null, walls: [], cover: [], avatars: {}, beams: [] };
+  var arSource = null, arContext = null, markerCtl = null;
+
+  function clearGroup(g) {
+    for (var i = g.children.length - 1; i >= 0; i--) {
+      var c = g.children[i];
+      g.remove(c);
+      if (c.geometry) c.geometry.dispose();
+      if (c.material) { if (Array.isArray(c.material)) c.material.forEach(function (m) { m.dispose(); }); else c.material.dispose(); }
+    }
+  }
+
+  function buildArena() {
+    clearGroup(arena);
+    arenaMeshes.walls = [];
+    arenaMeshes.cover = [];
+    var poly = S.poly;
+    var walls = S.walls || [];
+
+    /* floor */
+    var floorGeo;
+    if (poly && poly.length >= 3) {
+      var shape = new THREE.Shape();
+      shape.moveTo(poly[0].x, poly[0].z);
+      for (var i = 1; i < poly.length; i++) shape.lineTo(poly[i].x, poly[i].z);
+      shape.closePath();
+      floorGeo = new THREE.ShapeGeometry(shape);
+      var m = new THREE.Mesh(floorGeo, new THREE.MeshBasicMaterial({ color: 0x0a2733, transparent: true, opacity: 0.42, side: THREE.DoubleSide }));
+      m.rotation.x = Math.PI / 2;       // shape xy -> world xz
+      m.position.y = 0.005;
+      arena.add(m);
+      arenaMeshes.floor = m;
+    } else {
+      floorGeo = new THREE.CircleGeometry(ARENA_R + 0.5, 64);
+      var f = new THREE.Mesh(floorGeo, new THREE.MeshBasicMaterial({ color: 0x0a2733, transparent: true, opacity: 0.38, side: THREE.DoubleSide }));
+      f.rotation.x = -Math.PI / 2;
+      arena.add(f);
+      arenaMeshes.floor = f;
+      var ring = new THREE.Mesh(new THREE.RingGeometry(ARENA_R - 0.06, ARENA_R + 0.02, 64),
+        new THREE.MeshBasicMaterial({ color: 0x5ff0ff, transparent: true, opacity: 0.7, side: THREE.DoubleSide }));
+      ring.rotation.x = -Math.PI / 2; ring.position.y = 0.02; arena.add(ring);
+    }
+
+    /* walls */
+    for (var w = 0; w < walls.length; w++) {
+      var s = walls[w];
+      var len = Math.hypot(s.bx - s.ax, s.bz - s.az);
+      var h = s.h || 2.0, th = s.th || 0.16;
+      var geo = new THREE.BoxGeometry(len, h, th);
+      var mat = new THREE.MeshStandardMaterial({ color: 0x0e2b3c, emissive: 0x0a4b5e, emissiveIntensity: 0.5, metalness: 0.2, roughness: 0.6, transparent: true, opacity: 0.92 });
+      var mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set((s.ax + s.bx) / 2, h / 2, (s.az + s.bz) / 2);
+      mesh.rotation.y = -Math.atan2(s.bz - s.az, s.bx - s.ax);
+      arena.add(mesh);
+      arenaMeshes.walls.push(mesh);
+      var edge = new THREE.Mesh(new THREE.BoxGeometry(len, 0.05, th + 0.05),
+        new THREE.MeshBasicMaterial({ color: 0x38f6ff, transparent: true, opacity: 0.8 }));
+      edge.position.set(mesh.position.x, h, mesh.position.z);
+      edge.rotation.y = mesh.rotation.y;
+      arena.add(edge);
+    }
+
+    /* furniture */
+    var cover = S.cover || [];
+    for (var c = 0; c < cover.length; c++) {
+      var o = cover[c];
+      var cyl = new THREE.Mesh(new THREE.CylinderGeometry(o.r, o.r, o.h || 0.9, 20),
+        new THREE.MeshStandardMaterial({ color: 0x1a2f3d, emissive: 0x0d3340, emissiveIntensity: 0.4, metalness: 0.1, roughness: 0.8, transparent: true, opacity: 0.9 }));
+      cyl.position.set(o.x, (o.h || 0.9) / 2, o.z);
+      arena.add(cyl);
+      arenaMeshes.cover.push(cyl);
+    }
+  }
+
+  function makeAvatar() {
+    var g = new THREE.Group();
+    var mat = new THREE.MeshStandardMaterial({ color: 0x1b0d14, emissive: 0xff3ba7, emissiveIntensity: 0.6, metalness: 0.4, roughness: 0.4 });
+    var body = new THREE.Mesh(new THREE.CapsuleGeometry(0.26, 0.62, 4, 12), mat);
+    body.position.y = 1.05; g.add(body);
+    var head = new THREE.Mesh(new THREE.SphereGeometry(0.17, 14, 10), mat);
+    head.position.y = 1.62; g.add(head);
+    var ring = new THREE.Mesh(new THREE.RingGeometry(0.3, 0.4, 24),
+      new THREE.MeshBasicMaterial({ color: 0xff3ba7, transparent: true, opacity: 0.55, side: THREE.DoubleSide }));
+    ring.rotation.x = -Math.PI / 2; ring.position.y = 0.02; g.add(ring);
+    return g;
+  }
+
+  function syncAvatars() {
+    var seen = {};
+    for (var i = 0; i < S.players.length; i++) {
+      var p = S.players[i];
+      if (p.id === S.myId) continue;
+      seen[p.id] = 1;
+      var g = arenaMeshes.avatars[p.id];
+      if (!g) { g = makeAvatar(); arena.add(g); arenaMeshes.avatars[p.id] = g; }
+      g.position.set(p.x, 0, p.z);
+      g.visible = !!p.alive;
+    }
+    for (var id in arenaMeshes.avatars) {
+      if (!seen[id]) { arena.remove(arenaMeshes.avatars[id]); delete arenaMeshes.avatars[id]; }
+    }
+  }
+
+  function drawBeam(beam, hot) {
+    if (!beam || beam.length < 2) return;
+    var geo = new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(beam[0].x, beam[0].y || 1.5, beam[0].z),
+      new THREE.Vector3(beam[1].x, beam[1].y || 1.5, beam[1].z),
+    ]);
+    var line = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: hot ? 0xff3ba7 : 0x38f6ff, transparent: true, opacity: 0.9 }));
+    arena.add(line);
+    arenaMeshes.beams.push(line);
+    setTimeout(function () {
+      arena.remove(line);
+      if (line.geometry) line.geometry.dispose();
+      if (line.material) line.material.dispose();
+      var k = arenaMeshes.beams.indexOf(line);
+      if (k > -1) arenaMeshes.beams.splice(k, 1);
+    }, 160);
+  }
+
+  /* ---------------- status helpers ---------------- */
+  function setCam(state, text) {
+    el.camDot.className = 'dot ' + state;
+    el.camText.textContent = 'camera: ' + text;
+  }
+  function setMk(state, text) {
+    el.mkDot.className = 'dot ' + state;
+    el.mkText.textContent = 'marker: ' + text;
+  }
+  function toast(msg) {
+    el.toast.textContent = msg;
+    el.toast.classList.remove('hidden');
+    clearTimeout(toast._t);
+    toast._t = setTimeout(function () { el.toast.classList.add('hidden'); }, 3200);
+  }
+
+  /* ---------------- camera + marker ---------------- */
+  function demoStream() {
+    var c = document.createElement('canvas');
+    c.width = 640; c.height = 480;
+    var g = c.getContext('2d');
+    g.fillStyle = '#2b3138'; g.fillRect(0, 0, 640, 480);
+    var img = new Image();
+    img.crossOrigin = 'anonymous';
+    var done = false;
+    img.onload = function () { g.drawImage(img, 200, 120, 240, 240); done = true; };
+    img.src = CDN + 'data/images/hiro.png';
+    return new Promise(function (resolve) {
+      var tick = setInterval(function () {
+        if (done) { clearInterval(tick); resolve(c.captureStream(30)); }
+      }, 60);
+    });
+  }
+
+  function startAR() {
+    if (arSource) return;
+    el.menuMsg.textContent = 'opening camera...';
+    setCam('wait', 'opening');
+    if (demo) {
+      setCam('wait', 'demo feed');
+      navigator.mediaDevices.getUserMedia = function () { return demoStream(); };
+    } else if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+      var gum = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+      navigator.mediaDevices.getUserMedia = function (constraints) {
+        var v = constraints && constraints.video;
+        if (v && typeof v === 'object' && v.deviceId) return gum(constraints);
+        return gum({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 640 }, height: { ideal: 480 } } })
+          .catch(function () { return gum({ audio: false, video: true }); });
+      };
+    }
+    if (typeof THREEx === 'undefined') { setCam('bad', 'AR library missing'); el.menuMsg.textContent = 'The AR library did not load. Check the connection and reload.'; return; }
+
+    arSource = new THREEx.ArToolkitSource({ sourceType: 'webcam' });
+    arSource.init(function () {
+      setCam('ok', demo ? 'demo feed' : 'open');
+      el.menuMsg.textContent = '';
+      var v = arSource.domElement;
+      v.style.position = 'fixed'; v.style.inset = '0'; v.style.width = '100%'; v.style.height = '100%';
+      v.style.objectFit = 'cover'; v.style.zIndex = '1'; v.style.background = '#000';
+      onResize();
+    }, function (err) {
+      setCam('bad', 'blocked - allow the camera');
+      el.menuMsg.textContent = 'Camera refused (' + (err && err.name || 'blocked') + '). Allow the camera and reload.';
+    });
+
+    arContext = new THREEx.ArToolkitContext({
+      cameraParametersUrl: CDN + 'data/data/camera_para.dat',
+      detectionMode: 'mono', maxDetectionRate: 30, canvasWidth: 640, canvasHeight: 480,
+    });
+    arContext.init(function () { camera.projectionMatrix.copy(arContext.getProjectionMatrix()); });
+
+    markerCtl = new THREEx.ArMarkerControls(arContext, markerRoot, {
+      type: 'pattern', patternUrl: CDN + 'data/data/patt.hiro', changeMatrixMode: 'modelViewMatrix',
+    });
+    markerRoot.visible = false;
+    animate();
+  }
+
+  function onResize() {
+    renderer.setSize(innerWidth, innerHeight);
+    camera.aspect = innerWidth / innerHeight;
+    camera.updateProjectionMatrix();
+    if (arContext && arContext.arController) arSource.copyElementSizeTo(arContext.arController.canvas);
+  }
+  addEventListener('resize', onResize);
+
+  /* where is this phone in the marker frame, in metres */
+  var tmpM = new THREE.Matrix4(), tmpV = new THREE.Vector3(), tmpF = new THREE.Vector3();
+  function poseInRoom() {
+    if (!markerRoot || !markerRoot.visible) return null;
+    markerRoot.updateMatrixWorld(true);
+    tmpM.copy(markerRoot.matrixWorld).invert();
+    tmpV.set(0, 0, 0).applyMatrix4(tmpM);
+    tmpF.set(0, 0, -1).transformDirection(tmpM);
+    return { x: tmpV.x * MARKER_M, y: tmpV.y * MARKER_M, z: tmpV.z * MARKER_M, fx: tmpF.x, fy: tmpF.y, fz: tmpF.z };
+  }
+
+  var lastSent = 0, lastPose = null;
+  function animate() {
+    requestAnimationFrame(animate);
+    if (!arSource || arSource.ready === false) return;
+    arContext.update(arSource.domElement);
+    var on = !!markerRoot.visible;
+    if (on) {
+      S.markerSeen = performance.now();
+      setMk('ok', 'tracking');
+    } else if (performance.now() - S.markerSeen > 400) {
+      setMk('wait', 'not in view');
+    }
+
+    var pose = poseInRoom();
+    if (pose) {
+      S.pos.x = pose.x; S.pos.z = pose.z;
+      S.yaw = Math.atan2(pose.fx, pose.fz);
+      el.posText.textContent = 'position: ' + pose.x.toFixed(2) + ', ' + pose.z.toFixed(2) + ' m';
+      el.posDot.className = 'dot ok';
+      if (S.phase === 'live' && performance.now() - lastSent > 90) {
+        lastSent = performance.now();
+        send({ t: 'move', x: pose.x, z: pose.z });
+      }
+    } else {
+      el.posDot.className = 'dot wait';
+      el.posText.textContent = 'position: marker not in view';
+    }
+    lastPose = pose;
+
+    if (S.phase === 'live') syncAvatars();
+    renderer.render(scene, camera);
+  }
+
+  /* ---------------- network ---------------- */
+  function send(o) { if (S.ws && S.ws.readyState === 1) S.ws.send(JSON.stringify(o)); }
+
+  function connect(onOpen) {
+    if (S.ws && S.ws.readyState === 1) { onOpen(); return; }
+    var proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
+    S.ws = new WebSocket(proto + location.host);
+    S.ws.onopen = function () { onOpen(); };
+    S.ws.onclose = function () { if (S.phase !== 'menu') toast('connection lost'); };
+    S.ws.onmessage = function (ev) {
+      var m;
+      try { m = JSON.parse(ev.data); } catch (e) { return; }
+      handle(m);
+    };
+  }
+
+  function handle(m) {
+    if (m.t === 'joined') {
+      S.myId = m.id; S.room = m.code; S.host = !!m.host;
+      el.lobbyCode.textContent = m.code;
+      el.menu.classList.add('hidden');
+      el.lobby.classList.remove('hidden');
+      el.hud.classList.remove('hidden');
+      S.phase = 'lobby';
+      if (S.layout && S.host) send({ t: 'layout', layout: S.layout });
+      return;
+    }
+    if (m.t === 'state') {
+      S.phase = m.phase;
+      S.players = m.players || [];
+      S.walls = m.walls;
+      S.poly = m.poly;
+      S.cover = m.cover;
+      S.arenaR = m.arenaR;
+      buildArena();
+      renderLobby();
+      var me = S.players.filter(function (p) { return p.id === S.myId; })[0];
+      if (me) { S.hp = me.hp; S.kills = me.kills; S.deaths = me.deaths; S.alive = me.alive; }
+      el.hpfill.style.width = Math.max(0, Math.min(100, (S.hp / 500) * 100)) + '%';
+      el.hptext.textContent = Math.round(S.hp);
+      el.phase.textContent = m.phase.toUpperCase();
+      el.score.textContent = scoreLine();
+      if (m.phase === 'live') { el.lobby.classList.add('hidden'); el.hud.classList.remove('hidden'); }
+      if (m.phase === 'lobby') { el.lobby.classList.remove('hidden'); }
+      if (m.phase === 'over') { el.lobby.classList.remove('hidden'); el.lobbyMsg.textContent = 'match over'; }
+      return;
+    }
+    if (m.t === 'snap') {
+      S.players = m.players || [];
+      var me2 = S.players.filter(function (p) { return p.id === S.myId; })[0];
+      if (me2) {
+        S.hp = me2.hp; S.alive = me2.alive; S.kills = me2.kills; S.deaths = me2.deaths;
+        el.hpfill.style.width = Math.max(0, Math.min(100, (me2.hp / 500) * 100)) + '%';
+        el.hptext.textContent = Math.round(me2.hp);
+      }
+      el.score.textContent = scoreLine();
+      if (m.endsAt) {
+        var left = Math.max(0, Math.round((m.endsAt - Date.now()) / 1000));
+        el.timer.textContent = Math.floor(left / 60) + ':' + ('0' + (left % 60)).slice(-2);
+      }
+      el.dead.classList.toggle('hidden', S.alive);
+      return;
+    }
+    if (m.t === 'event') {
+      if (m.kind === 'shot' || m.kind === 'hit') drawBeam(m.beam, m.kind === 'hit');
+      if (m.kind === 'hit') {
+        if (m.by === S.myId) {
+          feed('You hit ' + m.targetName + ' -' + m.dmg);
+          el.hitmark.classList.add('on');
+          setTimeout(function () { el.hitmark.classList.remove('on'); }, 90);
+        }
+        if (m.target === S.myId) feed('Hit by ' + m.byName + ' -' + m.dmg);
+      }
+      if (m.kind === 'start') { el.lobby.classList.add('hidden'); el.hud.classList.remove('hidden'); }
+      if (m.kind === 'over') { el.lobby.classList.remove('hidden'); el.lobbyMsg.textContent = 'match over'; }
+      return;
+    }
+    if (m.t === 'error') { toast(m.msg || 'error'); el.menuMsg.textContent = m.msg || 'error'; }
+  }
+
+  function scoreLine() {
+    var me = S.players.filter(function (p) { return p.id === S.myId; })[0] || { kills: 0 };
+    var them = S.players.filter(function (p) { return p.id !== S.myId; })[0] || { kills: 0 };
+    return me.kills + ' : ' + them.kills;
+  }
+  function feed(t) {
+    var d = document.createElement('div');
+    d.textContent = t;
+    el.feed.appendChild(d);
+    setTimeout(function () { d.remove(); }, 3000);
+    while (el.feed.children.length > 3) el.feed.firstChild.remove();
+  }
+
+  function renderLobby() {
+    var html = '';
+    for (var i = 0; i < S.players.length; i++) {
+      var p = S.players[i];
+      html += (p.id === S.myId ? '▸ ' : '&nbsp;&nbsp;') + p.name + (p.host ? ' (host)' : '') + '<br>';
+    }
+    el.lobbyPlayers.innerHTML = html;
+  }
+
+  /* ---------------- actions ---------------- */
+  el.startAr.addEventListener('click', function () { startAR(); });
+
+  el.createBtn.addEventListener('click', function () {
+    var name = (el.nameIn.value || '').trim() || 'PLAYER';
+    if (!arSource) startAR();
+    connect(function () {
+      send({ t: 'join', name: name, create: true, mode: 'anchored', gun: 'viper' });
+    });
+  });
+
+  el.joinBtn.addEventListener('click', function () {
+    var name = (el.nameIn.value || '').trim() || 'PLAYER';
+    var code = (el.codeIn.value || '').trim().toUpperCase();
+    if (!code) { el.menuMsg.textContent = 'enter the room code'; return; }
+    if (!arSource) startAR();
+    connect(function () {
+      send({ t: 'join', name: name, room: code, mode: 'anchored', gun: 'viper' });
+    });
+  });
+
+  el.readyBtn.addEventListener('click', function () {
+    var pose = poseInRoom();
+    if (!pose) { toast('Point the camera at the marker first'); return; }
+    send({ t: 'anchor', x: pose.x, z: pose.z, yaw: S.yaw });
+    S.anchored = true;
+    el.lobbyMsg.textContent = 'anchored at ' + pose.x.toFixed(2) + ', ' + pose.z.toFixed(2) + ' m from the marker';
+    if (S.host) el.startBtn.disabled = false;
+  });
+
+  el.startBtn.addEventListener('click', function () {
+    if (!S.host) { toast('only the host starts the match'); return; }
+    send({ t: 'start' });
+  });
+
+  el.leaveBtn.addEventListener('click', function () {
+    location.href = './anchored.html';
+  });
+
+  var aiming = false;
+  el.aimb.addEventListener('click', function () {
+    aiming = !aiming;
+    el.aimb.textContent = aiming ? 'AIM ON' : 'AIM';
+  });
+
+  el.fire.addEventListener('click', function () {
+    if (S.phase !== 'live' || !S.alive) return;
+    var pose = poseInRoom();
+    if (!pose) { toast('marker not in view - cannot aim'); return; }
+    var l = Math.hypot(pose.fx, pose.fy, pose.fz) || 1;
+    send({ t: 'fire', dx: pose.fx / l, dy: pose.fy / l, dz: pose.fz / l });
+    S.ammo = Math.max(0, S.ammo - 1);
+    el.ammo.textContent = S.ammo;
+  });
+
+  /* ---------------- mini-map editor ---------------- */
+  var MAP = { pts: [], door: -1, furn: [], selEdge: -1, drag: -1, dragFurn: -1, mode: 'corner', rect: { w: 6, d: 4 } };
+  function resetMapRect() {
+    var w = MAP.rect.w / 2, d = MAP.rect.d / 2;
+    MAP.pts = [{ x: -w, z: -d }, { x: w, z: -d }, { x: w, z: d }, { x: -w, z: d }];
+    MAP.door = -1; MAP.furn = []; MAP.selEdge = -1;
+  }
+  function openMap() {
+    if (!MAP.pts.length) {
+      var l = S.layout || loadLayout();
+      if (l && l.pts && l.pts.length >= 3) { MAP.pts = l.pts.map(function (p) { return { x: p.x, z: p.z }; }); MAP.door = l.door; MAP.furn = (l.furn || []).slice(); }
+      else resetMapRect();
+    }
+    el.map.classList.remove('hidden');
+    drawMap();
+  }
+  function closeMap() { el.map.classList.add('hidden'); }
+
+  var MC = el.mapc, MX = MC.getContext('2d');
+  function mapFit() {
+    var xs = MAP.pts.map(function (p) { return p.x; }).concat([-3, 3]);
+    var zs = MAP.pts.map(function (p) { return p.z; }).concat([-2, 2]);
+    var minX = Math.min.apply(null, xs), maxX = Math.max.apply(null, xs);
+    var minZ = Math.min.apply(null, zs), maxZ = Math.max.apply(null, zs);
+    var w = Math.max(2, maxX - minX), d = Math.max(2, maxZ - minZ);
+    var pad = 60;
+    var s = Math.min((MC.width - pad * 2) / w, (MC.height - pad * 2) / d);
+    return { s: s, cx: MC.width / 2 - ((minX + maxX) / 2) * s, cz: MC.height / 2 - ((minZ + maxZ) / 2) * s };
+  }
+  function toScreen(p, f) { return { x: f.cx + p.x * f.s, y: f.cz + p.z * f.s }; }
+  function toRoom(x, y, f) { return { x: (x - f.cx) / f.s, z: (y - f.cz) / f.s }; }
+
+  function drawMap() {
+    var f = mapFit();
+    MX.clearRect(0, 0, MC.width, MC.height);
+    MX.fillStyle = '#08131d'; MX.fillRect(0, 0, MC.width, MC.height);
+    /* grid every metre */
+    MX.strokeStyle = 'rgba(56,246,255,.10)'; MX.lineWidth = 1;
+    for (var gx = -12; gx <= 12; gx++) {
+      var a = toScreen({ x: gx, z: -12 }, f), b = toScreen({ x: gx, z: 12 }, f);
+      MX.beginPath(); MX.moveTo(a.x, a.y); MX.lineTo(b.x, b.y); MX.stroke();
+    }
+    for (var gz = -12; gz <= 12; gz++) {
+      var c2 = toScreen({ x: -12, z: gz }, f), d2 = toScreen({ x: 12, z: gz }, f);
+      MX.beginPath(); MX.moveTo(c2.x, c2.y); MX.lineTo(d2.x, d2.y); MX.stroke();
+    }
+    if (MAP.pts.length >= 3) {
+      MX.beginPath();
+      var p0 = toScreen(MAP.pts[0], f);
+      MX.moveTo(p0.x, p0.y);
+      for (var i = 1; i < MAP.pts.length; i++) { var p = toScreen(MAP.pts[i], f); MX.lineTo(p.x, p.y); }
+      MX.closePath();
+      MX.fillStyle = 'rgba(20,90,110,.35)'; MX.fill();
+      /* walls, with the door left open */
+      for (var e = 0; e < MAP.pts.length; e++) {
+        var a2 = toScreen(MAP.pts[e], f), b2 = toScreen(MAP.pts[(e + 1) % MAP.pts.length], f);
+        MX.strokeStyle = e === MAP.selEdge ? '#ffc53b' : '#38f6ff';
+        MX.lineWidth = e === MAP.door ? 2 : 6;
+        MX.setLineDash(e === MAP.door ? [10, 10] : []);
+        MX.beginPath(); MX.moveTo(a2.x, a2.y); MX.lineTo(b2.x, b2.y); MX.stroke();
+        MX.setLineDash([]);
+      }
+      for (var v = 0; v < MAP.pts.length; v++) {
+        var pv = toScreen(MAP.pts[v], f);
+        MX.beginPath(); MX.arc(pv.x, pv.y, 11, 0, Math.PI * 2);
+        MX.fillStyle = '#04060d'; MX.fill();
+        MX.strokeStyle = '#38f6ff'; MX.lineWidth = 3; MX.stroke();
+      }
+    }
+    for (var ff = 0; ff < MAP.furn.length; ff++) {
+      var o = MAP.furn[ff], pc = toScreen(o, f);
+      MX.beginPath(); MX.arc(pc.x, pc.y, Math.max(6, o.r * f.s), 0, Math.PI * 2);
+      MX.fillStyle = 'rgba(255,197,59,.35)'; MX.fill();
+      MX.strokeStyle = '#ffc53b'; MX.lineWidth = 2; MX.stroke();
+    }
+  }
+
+  function mapPoint(ev) {
+    var r = MC.getBoundingClientRect();
+    var x = (ev.clientX - r.left) * (MC.width / r.width);
+    var y = (ev.clientY - r.top) * (MC.height / r.height);
+    return { x: x, y: y };
+  }
+
+  MC.addEventListener('pointerdown', function (ev) {
+    MC.setPointerCapture(ev.pointerId);
+    var pt = mapPoint(ev), f = mapFit();
+    var best = -1, bd = 26;
+    for (var i = 0; i < MAP.pts.length; i++) {
+      var s = toScreen(MAP.pts[i], f);
+      var d = Math.hypot(s.x - pt.x, s.y - pt.y);
+      if (d < bd) { bd = d; best = i; }
+    }
+    if (MAP.mode === 'furn') {
+      for (var k = 0; k < MAP.furn.length; k++) {
+        var fs = toScreen(MAP.furn[k], f);
+        if (Math.hypot(fs.x - pt.x, fs.y - pt.y) < Math.max(14, MAP.furn[k].r * f.s)) { MAP.dragFurn = k; drawMap(); return; }
+      }
+      var rm = toRoom(pt.x, pt.y, f);
+      MAP.furn.push({ x: +rm.x.toFixed(2), z: +rm.z.toFixed(2), r: 0.6, h: 0.9 });
+      drawMap();
+      return;
+    }
+    if (best > -1) { MAP.drag = best; drawMap(); return; }
+    /* nearest edge -> select it */
+    var bs = -1, bsd = 30;
+    for (var e = 0; e < MAP.pts.length; e++) {
+      var a = toScreen(MAP.pts[e], f), b = toScreen(MAP.pts[(e + 1) % MAP.pts.length], f);
+      var dd = segDist(pt.x, pt.y, a.x, a.y, b.x, b.y);
+      if (dd < bsd) { bsd = dd; bs = e; }
+    }
+    MAP.selEdge = bs;
+    drawMap();
+  });
+
+  MC.addEventListener('pointermove', function (ev) {
+    if (MAP.drag < 0 && MAP.dragFurn < 0) return;
+    var pt = mapPoint(ev), f = mapFit(), rm = toRoom(pt.x, pt.y, f);
+    if (MAP.drag > -1) { MAP.pts[MAP.drag] = { x: +rm.x.toFixed(2), z: +rm.z.toFixed(2) }; }
+    if (MAP.dragFurn > -1) { MAP.furn[MAP.dragFurn].x = +rm.x.toFixed(2); MAP.furn[MAP.dragFurn].z = +rm.z.toFixed(2); }
+    drawMap();
+  });
+
+  function endDrag() { MAP.drag = -1; MAP.dragFurn = -1; }
+  MC.addEventListener('pointerup', endDrag);
+  MC.addEventListener('pointercancel', endDrag);
+
+  function segDist(px, py, ax, ay, bx, by) {
+    var dx = bx - ax, dy = by - ay;
+    var L2 = dx * dx + dy * dy || 1;
+    var t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / L2));
+    return Math.hypot(px - (ax + dx * t), py - (ay + dy * t));
+  }
+
+  el.mapAddCorner.addEventListener('click', function () {
+    if (MAP.selEdge < 0) { toast('tap an edge first'); return; }
+    var i = MAP.selEdge, a = MAP.pts[i], b = MAP.pts[(i + 1) % MAP.pts.length];
+    MAP.pts.splice(i + 1, 0, { x: +((a.x + b.x) / 2).toFixed(2), z: +((a.z + b.z) / 2).toFixed(2) });
+    if (MAP.door > i) MAP.door++;
+    drawMap();
+  });
+  el.mapDoor.addEventListener('click', function () {
+    if (MAP.selEdge < 0) { toast('tap an edge first'); return; }
+    MAP.door = (MAP.door === MAP.selEdge) ? -1 : MAP.selEdge;
+    drawMap();
+  });
+  el.mapFurn.addEventListener('click', function () {
+    MAP.mode = MAP.mode === 'furn' ? 'corner' : 'furn';
+    el.mapFurn.textContent = MAP.mode === 'furn' ? 'FURNITURE ON' : 'FURNITURE';
+    el.maphint.textContent = MAP.mode === 'furn'
+      ? 'Tap inside the room to drop a block (sofa, table, bed). Drag a block to move it. Tap FURNITURE again to stop.'
+      : 'Drag a corner to move it. Tap an edge to select it, then add a corner or put the door there.';
+  });
+  el.mapRect.addEventListener('click', function () { resetMapRect(); drawMap(); });
+  el.mapSave.addEventListener('click', function () {
+    if (MAP.pts.length < 3) { toast('the room needs at least three corners'); return; }
+    saveLayout({ pts: MAP.pts, door: MAP.door, furn: MAP.furn });
+    toast(S.host ? 'room saved and sent to the other phone' : 'room saved on this phone');
+    closeMap();
+  });
+  el.mapClear.addEventListener('click', function () {
+    saveLayout(null);
+    MAP.pts = []; MAP.furn = []; MAP.door = -1;
+    resetMapRect(); drawMap();
+    toast('cleared - the plain arena will be used');
+  });
+  el.mapClose.addEventListener('click', closeMap);
+  el.mapBtn.addEventListener('click', openMap);
+  el.mapBtn2.addEventListener('click', openMap);
+
+  /* start on the menu */
+  setCam('', 'not started');
+  setMk('wait', 'waiting');
+  if (demo) el.startAr.textContent = 'START (DEMO FEED)';
+})();
+</script>
+</body>
+</html>
