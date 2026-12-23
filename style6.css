@@ -43,7 +43,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--ink);color:#eaf6
 @keyframes hm{0%{opacity:1;transform:translate(-50%,-50%) rotate(45deg) scale(.6)}
   100%{opacity:0;transform:translate(-50%,-50%) rotate(45deg) scale(1.35)}}
 
-#killfeed{position:absolute;top:calc(52px + env(safe-area-inset-top));left:12px;display:flex;flex-direction:column;gap:6px;font-size:12px}
+#killfeed{position:absolute;top:calc(52px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);align-items:center;display:flex;flex-direction:column;gap:6px;font-size:12px}
 #killfeed div{background:rgba(3,10,18,.6);border-left:2px solid var(--mag);padding:4px 9px;border-radius:3px;
   animation:fadein .2s ease-out}
 
