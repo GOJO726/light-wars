@@ -307,7 +307,8 @@
       if (p.id === S.myId) continue;
       seen[p.id] = 1;
       var g = arenaMeshes.avatars[p.id];
-      if (!g) { g = makeAvatar(); arena.add(g); arenaMeshes.avatars[p.id] = g; }
+      if (!g) { g = makeAvatar(); arenaMeshes.avatars[p.id] = g; }
+      if (g.parent !== arena) arena.add(g);      /* the arena is rebuilt on every room update */
       g.position.set(p.x, 0, p.z);
       g.visible = !!p.alive;
     }
