@@ -27,8 +27,11 @@
     border:0;border-radius:999px;padding:18px 34px;box-shadow:0 10px 30px rgba(56,246,255,.35)}
   #go:active{transform:translateY(1px)}
   #mwrap{position:fixed;left:0;right:0;bottom:calc(8px + env(safe-area-inset-bottom));z-index:20;text-align:center}
-  #markerBtn{font:700 12px/1 inherit;letter-spacing:.18em;color:#cdeaf5;background:rgba(6,12,20,.8);
-    border:1px solid rgba(56,246,255,.35);border-radius:999px;padding:10px 16px}
+  #markerBtn,#orbBtn{font:700 12px/1 inherit;letter-spacing:.18em;color:#cdeaf5;background:rgba(6,12,20,.8);
+    border:1px solid rgba(56,246,255,.35);border-radius:999px;padding:10px 16px;margin:0 4px}
+  #orbOut{font:600 11px/1.45 ui-monospace,monospace;color:#9fe9f5;background:rgba(6,12,20,.85);
+    border-radius:8px;padding:0 10px;margin:0 auto 6px;max-width:92vw;white-space:pre-wrap}
+  #orbOut:empty{display:none}
   #marker{position:fixed;inset:0;z-index:40;background:#fff;display:none;align-items:center;justify-content:center}
   #marker.on{display:flex}
   #marker img{width:min(86vw,86vh,520px);height:auto;image-rendering:pixelated}
@@ -43,6 +46,7 @@
   <h1>AR TEST</h1>
   <div class="row"><span class="dot" id="camDot"></span><span id="camText">CAMERA: starting</span></div>
   <div class="row"><span class="dot" id="mkDot"></span><span id="mkText">MARKER: waiting</span></div>
+  <div class="row"><span class="dot" id="perfDot"></span><span id="perfText">PERF: waiting for the camera</span></div>
   <div id="note">Point the rear camera at a Hiro marker. No app install, no ARCore.</div>
 </div>
 
@@ -53,7 +57,11 @@
   <p id="startMsg" style="color:#ffc53b;min-height:1.5em"></p>
 </div>
 
-<div id="mwrap"><button id="markerBtn">SHOW THE MARKER</button></div>
+<div id="mwrap">
+  <div id="orbOut"></div>
+  <button id="orbBtn">MEASURE FEATURE TRACKING</button>
+  <button id="markerBtn">SHOW THE MARKER</button>
+</div>
 
 <div id="marker">
   <img id="markerImg" alt="Hiro marker" />
@@ -77,7 +85,9 @@
     start: document.getElementById('start'), go: document.getElementById('go'),
     startMsg: document.getElementById('startMsg'), note: document.getElementById('note'),
     marker: document.getElementById('marker'), markerImg: document.getElementById('markerImg'),
-    markerBtn: document.getElementById('markerBtn'), markerClose: document.getElementById('markerClose')
+    markerBtn: document.getElementById('markerBtn'), markerClose: document.getElementById('markerClose'),
+    perfDot: document.getElementById('perfDot'), perfText: document.getElementById('perfText'),
+    orbBtn: document.getElementById('orbBtn'), orbOut: document.getElementById('orbOut')
   };
 
   var demo = /[?&]demo=1/.test(location.search);
@@ -236,11 +246,24 @@
     markerRoot.visible = false;
   }
 
-  var frames = 0;
+  var frames = 0, cvMs = 0, fpsT = 0, fpsN = 0, fps = 0;
+  function perfTick() {
+    var now = performance.now();
+    fpsN++;
+    if (now - fpsT >= 500) {
+      fps = Math.round(fpsN * 1000 / (now - fpsT));
+      fpsT = now; fpsN = 0;
+      el.perfText.textContent = 'PERF: ' + fps + ' fps, tracking ' + cvMs.toFixed(1) + ' ms/frame';
+      el.perfText.className = 'row ' + (fps >= 24 ? 'ok' : fps >= 12 ? 'wait' : 'bad');
+      el.perfDot.className = 'dot ' + (fps >= 24 ? 'ok' : fps >= 12 ? 'wait' : 'bad');
+    }
+  }
   function animate() {
     requestAnimationFrame(animate);
     if (!arSource || arSource.ready === false) return;
+    var t0 = performance.now();
     arContext.update(arSource.domElement);
+    cvMs = cvMs * 0.9 + (performance.now() - t0) * 0.1;
     frames++;
     cubeGroup.rotation.y += 0.02;
     var on = !!(markerRoot && markerRoot.visible);
@@ -251,6 +274,7 @@
     if (live && !camOk && !demo) setCam('ok', 'OPEN');
     if (!live && !camFailed && frames > 90 && !demo) setCam('bad', 'BLOCKED - allow the camera, then reload');
     renderer.render(scene, camera);
+    perfTick();
   }
 
   el.go.addEventListener('click', function () {
@@ -265,6 +289,72 @@
     el.marker.classList.add('on');
   });
   el.markerClose.addEventListener('click', function () { el.marker.classList.remove('on'); });
+
+  /* ---------- feature-tracking meter: opencv.js ORB on a live frame ---------- */
+  var cvLoading = null;
+  function loadOpenCV() {
+    if (window.cv && window.cv.Mat) return Promise.resolve(window.cv);
+    if (cvLoading) return cvLoading;
+    cvLoading = new Promise(function (resolve, reject) {
+      var sc = document.createElement('script');
+      sc.src = 'https://docs.opencv.org/4.10.0/opencv.js';
+      sc.async = true;
+      sc.onerror = function () { reject(new Error('opencv.js failed to load')); };
+      sc.onload = function () {
+        var t0 = Date.now();
+        (function wait() {
+          if (window.cv && window.cv.Mat) return resolve(window.cv);
+          if (Date.now() - t0 > 120000) return reject(new Error('opencv.js timed out'));
+          setTimeout(wait, 250);
+        })();
+      };
+      document.head.appendChild(sc);
+    });
+    return cvLoading;
+  }
+
+  function grabFrame(w, h) {
+    var c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    var g = c.getContext('2d');
+    var src = arSource && arSource.domElement;
+    if (src && src.videoWidth) g.drawImage(src, 0, 0, w, h);
+    else { g.fillStyle = '#222'; g.fillRect(0, 0, w, h); }
+    return c;
+  }
+
+  function bench() {
+    el.orbOut.textContent = 'loading opencv.js (about 10 MB, one time)...';
+    loadOpenCV().then(function (cv) {
+      el.orbOut.textContent = 'measuring...';
+      var out = [];
+      var sizes = [[640, 480], [320, 240]];
+      for (var si = 0; si < sizes.length; si++) {
+        var w = sizes[si][0], h = sizes[si][1];
+        var src = cv.imread(grabFrame(w, h));
+        var gray = new cv.Mat();
+        cv.cvtColor(src, gray, cv.COLOR_RGBA2GRAY);
+        var orb = new cv.ORB(400);
+        var mask = new cv.Mat();
+        var kpv = new cv.KeyPointVector(), des = new cv.Mat();
+        orb.detectAndCompute(gray, mask, kpv, des);
+        var kp = kpv.size(); kpv.delete(); des.delete();
+        var n = 12, t0 = performance.now();
+        for (var i = 0; i < n; i++) {
+          var k2 = new cv.KeyPointVector(), d2 = new cv.Mat();
+          orb.detectAndCompute(gray, mask, k2, d2);
+          k2.delete(); d2.delete();
+        }
+        var ms = (performance.now() - t0) / n;
+        out.push(w + 'x' + h + ': ' + ms.toFixed(1) + ' ms/frame, ' + kp + ' features -> ' + Math.round(1000 / ms) + ' fps');
+        orb.delete(); mask.delete(); gray.delete(); src.delete();
+      }
+      el.orbOut.textContent = 'ORB feature tracking on this phone\n' + out.join('\n') + '\n(same work a visual-odometry engine needs per frame)';
+    }).catch(function (e) {
+      el.orbOut.textContent = 'opencv.js did not load: ' + (e && e.message ? e.message : 'error');
+    });
+  }
+  el.orbBtn.addEventListener('click', bench);
 
   /* let a link land straight on the camera when the browser allows it */
   if (/[?&]auto=1/.test(location.search)) { el.go.click(); }
