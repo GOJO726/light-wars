@@ -656,7 +656,6 @@ function syncEnemies() {
     v.x = p.x; v.z = p.z; v.crouch = !!p.crouch;
     v.alive = p.alive;
     v.hp = p.hp;
-    v.group.visible = p.alive;
     if (v.shownHp !== p.hp) { drawHpSprite(v.sprite, p.name || v.name || 'TARGET', p.hp, 500); v.shownHp = p.hp; }
   });
   for (const id of [...enemyViews.keys()]) {
@@ -961,7 +960,7 @@ function addFeed(text) {
   el.killfeed.appendChild(d);
   setTimeout(() => { d.style.opacity = '0'; d.style.transition = 'opacity .4s'; }, 2600);
   setTimeout(() => d.remove(), 3200);
-  while (el.killfeed.children.length > 4) el.killfeed.firstChild.remove();
+  while (el.killfeed.children.length > 3) el.killfeed.firstChild.remove();
 }
 function flashHitmark() {
   el.hitmark.classList.remove('on');
