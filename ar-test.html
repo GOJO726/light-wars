@@ -291,30 +291,18 @@
   el.markerClose.addEventListener('click', function () { el.marker.classList.remove('on'); });
 
   /* ---------- feature-tracking meter: opencv.js ORB on a live frame ---------- */
-  var cvLoading = null;
   function cvOk() {
     try { return !!(window.cv && window.cv.Mat); } catch (e) { return false; }
   }
-  function loadOpenCV() {
-    if (cvOk()) return Promise.resolve(window.cv);
-    if (cvLoading) return cvLoading;
-    cvLoading = new Promise(function (resolve, reject) {
-      var sc = document.createElement('script');
-      sc.src = 'https://docs.opencv.org/4.10.0/opencv.js';
-      sc.async = true;
-      sc.onerror = function () { reject(new Error('opencv.js failed to load')); };
-      document.head.appendChild(sc);
-      /* the build defines cv early and finishes its wasm later: poll for the runtime */
-      var t0 = Date.now();
-      (function wait() {
-        if (cvOk()) return resolve(window.cv);
-        if (Date.now() - t0 > 120000) return reject(new Error('opencv.js timed out'));
-        setTimeout(wait, 250);
-      })();
-    });
-    return cvLoading;
+  function loadCvScript() {
+    if (document.getElementById('cvsrc')) return;
+    var sc = document.createElement('script');
+    sc.id = 'cvsrc';
+    sc.src = 'https://docs.opencv.org/4.10.0/opencv.js';
+    sc.async = true;
+    sc.onerror = function () { el.orbOut.textContent = 'opencv.js did not load (network).'; };
+    document.head.appendChild(sc);
   }
-
   function grabFrame(w, h) {
     var c = document.createElement('canvas');
     c.width = w; c.height = h;
@@ -324,39 +312,42 @@
     else { g.fillStyle = '#222'; g.fillRect(0, 0, w, h); }
     return c;
   }
-
-  function bench() {
-    el.orbOut.textContent = 'loading opencv.js (about 10 MB, one time)...';
-    var p;
-    try { p = loadOpenCV(); } catch (e) { el.orbOut.textContent = 'opencv.js did not load: ' + (e && e.message || e); return; }
-    p.then(function (cv) {
-      el.orbOut.textContent = 'measuring...';
-      var out = [];
-      var sizes = [[640, 480], [320, 240]];
-      for (var si = 0; si < sizes.length; si++) {
-        var w = sizes[si][0], h = sizes[si][1];
-        var src = cv.imread(grabFrame(w, h));
-        var gray = new cv.Mat();
-        cv.cvtColor(src, gray, cv.COLOR_RGBA2GRAY);
-        var orb = new cv.ORB(400);
-        var mask = new cv.Mat();
-        var kpv = new cv.KeyPointVector(), des = new cv.Mat();
-        orb.detectAndCompute(gray, mask, kpv, des);
-        var kp = kpv.size(); kpv.delete(); des.delete();
-        var n = 12, t0 = performance.now();
-        for (var i = 0; i < n; i++) {
-          var k2 = new cv.KeyPointVector(), d2 = new cv.Mat();
-          orb.detectAndCompute(gray, mask, k2, d2);
-          k2.delete(); d2.delete();
-        }
-        var ms = (performance.now() - t0) / n;
-        out.push(w + 'x' + h + ': ' + ms.toFixed(1) + ' ms/frame, ' + kp + ' features -> ' + Math.round(1000 / ms) + ' fps');
-        orb.delete(); mask.delete(); gray.delete(); src.delete();
+  function runOrb() {
+    var cv = window.cv;
+    var out = [];
+    var sizes = [[640, 480], [320, 240]];
+    for (var si = 0; si < sizes.length; si++) {
+      var w = sizes[si][0], h = sizes[si][1];
+      var src = cv.imread(grabFrame(w, h));
+      var gray = new cv.Mat();
+      cv.cvtColor(src, gray, cv.COLOR_RGBA2GRAY);
+      var orb = new cv.ORB(400);
+      var mask = new cv.Mat();
+      var kpv = new cv.KeyPointVector(), des = new cv.Mat();
+      orb.detectAndCompute(gray, mask, kpv, des);
+      var kp = kpv.size(); kpv.delete(); des.delete();
+      var n = 12, t0 = performance.now();
+      for (var i = 0; i < n; i++) {
+        var k2 = new cv.KeyPointVector(), d2 = new cv.Mat();
+        orb.detectAndCompute(gray, mask, k2, d2);
+        k2.delete(); d2.delete();
       }
-      el.orbOut.textContent = 'ORB feature tracking on this phone\n' + out.join('\n') + '\n(same work a visual-odometry engine needs per frame)';
-    }).catch(function (e) {
-      el.orbOut.textContent = 'opencv.js did not load: ' + (e && e.message ? e.message : 'error');
-    });
+      var ms = (performance.now() - t0) / n;
+      out.push(w + 'x' + h + ': ' + ms.toFixed(1) + ' ms/frame, ' + kp + ' features -> ' + Math.round(1000 / ms) + ' fps');
+      orb.delete(); mask.delete(); gray.delete(); src.delete();
+    }
+    el.orbOut.textContent = 'ORB feature tracking on this phone\n' + out.join('\n') + '\n(same work a visual-odometry engine needs per frame)';
+  }
+  function bench() {
+    if (!cvOk()) {
+      el.orbOut.textContent = 'loading opencv.js (about 10 MB, one time)...';
+      loadCvScript();
+      setTimeout(bench, 1200);
+      return;
+    }
+    el.orbOut.textContent = 'measuring...';
+    try { runOrb(); }
+    catch (e) { el.orbOut.textContent = 'measure failed: ' + (e && e.message ? e.message : e); }
   }
   el.orbBtn.addEventListener('click', bench);
 
