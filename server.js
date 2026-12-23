@@ -13,6 +13,8 @@ const ARENA_R = 8;          // players stand on this ring
 const EYE_Y = 1.5;
 const BODY_R = 0.55;
 const BODY_TOP = 1.85;
+const BODY_TOP_CROUCH = 1.15;
+const EYE_Y_CROUCH = 0.95;
 const MAX_HP = 500;
 const MOVE_SPEED = 7.2;        // m/s, server-enforced ceiling (sprint 6.8 + tolerance)
 const ARENA_BOUND = ARENA_R - 0.7;
@@ -171,7 +173,7 @@ function pickRespawnPos(room, p) {
 
 function publicPlayers(room) {
   return [...room.players.values()].map(p => ({
-    id: p.id, name: p.name, x: p.x, z: p.z, hp: p.hp, alive: p.alive,
+    id: p.id, name: p.name, x: p.x, z: p.z, crouch: !!p.crouch, hp: p.hp, alive: p.alive,
     kills: p.kills, deaths: p.deaths, gun: p.gun, ready: p.ready, host: p.id === room.hostId,
   }));
 }
@@ -231,6 +233,7 @@ function resolveShot(room, shooter, lx, ly, lz, now) {
   shooter.lastShot = now;
 
   const o = { x: shooter.x, z: shooter.z };
+  const eyeY = shooter.crouch ? EYE_Y_CROUCH : EYE_Y;
   const len = Math.hypot(lx, ly, lz) || 1;
   const aim = { x: lx / len, y: ly / len, z: lz / len };
 
@@ -245,7 +248,7 @@ function resolveShot(room, shooter, lx, ly, lz, now) {
     for (const c of COVER) {
       const t = rayCircle(o.x, o.z, dir.x, dir.z, c.x, c.z, c.r);
       if (t < best && t > 0.2) {
-        const y = EYE_Y + dir.y * t;
+        const y = eyeY + dir.y * t;
         if (y >= -0.2 && y <= c.h) { best = t; hitPlayer = null; }
       }
     }
@@ -253,8 +256,8 @@ function resolveShot(room, shooter, lx, ly, lz, now) {
       if (p === shooter || !p.alive) continue;
       const t = rayCircle(o.x, o.z, dir.x, dir.z, p.x, p.z, BODY_R);
       if (t < best && t > 0.2) {
-        const y = EYE_Y + dir.y * t;
-        if (y >= -0.2 && y <= BODY_TOP) { best = t; hitPlayer = p; }
+        const y = eyeY + dir.y * t;
+        if (y >= -0.2 && y <= (p.crouch ? BODY_TOP_CROUCH : BODY_TOP)) { best = t; hitPlayer = p; }
       }
     }
 
@@ -264,11 +267,11 @@ function resolveShot(room, shooter, lx, ly, lz, now) {
     if (hitPlayer) {
       // head sphere test against the ray
       const headC = { x: hitPlayer.x, y: 1.74, z: hitPlayer.z };
-      const vx = headC.x - o.x, vy = headC.y - EYE_Y, vz = headC.z - o.z;
+      const vx = headC.x - o.x, vy = headC.y - eyeY, vz = headC.z - o.z;
       const proj = vx * dir.x + vy * dir.y + vz * dir.z;
       let head = false;
       if (proj > 0) {
-        const cx = o.x + dir.x * proj, cy = EYE_Y + dir.y * proj, cz = o.z + dir.z * proj;
+        const cx = o.x + dir.x * proj, cy = eyeY + dir.y * proj, cz = o.z + dir.z * proj;
         head = Math.hypot(cx - headC.x, cy - headC.y, cz - headC.z) < 0.17;
       }
       const dist = Math.hypot(hitPlayer.x - o.x, hitPlayer.z - o.z);
@@ -352,7 +355,7 @@ wss.on('connection', (ws) => {
         id: ws.id, ws, name, x: 0, z: 0,
         hp: MAX_HP, alive: true, kills: 0, deaths: 0, ready: false,
         gun: (GUNS[m.gun] ? m.gun : 'viper'), lastShot: 0, respawnAt: 0,
-        ammo: 12, lastMove: now,
+        ammo: 12, lastMove: now, crouch: false,
       };
       ws.room = room;
       room.players.set(p.id, p);
@@ -372,6 +375,7 @@ wss.on('connection', (ws) => {
         if (GUNS[m.gun] && room.phase === 'lobby') { me.gun = m.gun; broadcast(room, roomState(room)); }
         break;
       case 'move': {
+        if (typeof m.crouch === 'boolean') me.crouch = m.crouch;
         if (typeof m.x !== 'number' || typeof m.z !== 'number' || !isFinite(m.x) || !isFinite(m.z)) break;
         const dt = Math.min(0.3, Math.max(0.02, (now - (me.lastMove || now)) / 1000));
         me.lastMove = now;
@@ -441,7 +445,7 @@ setInterval(() => {
       broadcast(room, {
         t: 'snap', now,
         phase: room.phase, endsAt: room.endsAt,
-        players: publicPlayers(room).map(p => ({ id: p.id, x: p.x, z: p.z, hp: p.hp, alive: p.alive, kills: p.kills, deaths: p.deaths })),
+        players: publicPlayers(room).map(p => ({ id: p.id, x: p.x, z: p.z, crouch: !!p.crouch, hp: p.hp, alive: p.alive, kills: p.kills, deaths: p.deaths })),
       });
     }
   }
