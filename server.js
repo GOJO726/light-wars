@@ -9,7 +9,7 @@ const PORT = process.env.PORT || 8080;
 const PUB = __dirname;
 
 /* ---------- arena constants (must match public/app.js ARENA) ---------- */
-const ARENA_R = 8;          // players stand on this ring
+const ARENA_R = 4.0;        // real-room scale: 8 m across
 const EYE_Y = 1.5;
 const BODY_R = 0.55;
 const BODY_TOP = 1.85;
@@ -17,8 +17,8 @@ const BODY_TOP_CROUCH = 1.15;
 const EYE_Y_CROUCH = 0.95;
 const MAX_HP = 500;
 const MOVE_SPEED = 7.2;        // m/s, server-enforced ceiling (sprint 6.8 + tolerance)
-const ARENA_BOUND = ARENA_R - 0.7;
-const BODY_PAD = 0.45;         // player radius used for pillar collision
+const ARENA_BOUND = ARENA_R - 0.4;
+const BODY_PAD = 0.35;
 const MATCH_MS = 4 * 60 * 1000;
 const KILLS_TO_WIN = 5;
 const RESPAWN_MS = 2400;
@@ -58,17 +58,8 @@ function spreadDir(d, spread) {
   return { x: out.x / l, y: out.y / l, z: out.z / l };
 }
 
-/* cover: cylinders in world space, symmetric under 60 deg rotation */
+/* no virtual cover: the real room is the map */
 const COVER = [];
-for (let k = 0; k < 6; k++) {
-  const a = (k * 60) * Math.PI / 180;
-  COVER.push({ x: Math.cos(a) * 5.0, z: Math.sin(a) * 5.0, r: 0.62, h: 2.9 });
-}
-for (let k = 0; k < 6; k++) {
-  const a = (k * 60 + 30) * Math.PI / 180;
-  COVER.push({ x: Math.cos(a) * 2.7, z: Math.sin(a) * 2.7, r: 0.48, h: 2.9 });
-}
-COVER.push({ x: 0, z: 0, r: 1.05, h: 2.9 });
 
 /* ---------- helpers ---------- */
 function pos(angle) { return { x: Math.cos(angle) * ARENA_R, z: Math.sin(angle) * ARENA_R }; }
@@ -137,8 +128,8 @@ function spawnPositions(room) {
   const base = slotAngles(ids.length);
   ids.forEach((id, i) => {
     const p = room.players.get(id);
-    p.x = Math.cos(base[i]) * 6.5;
-    p.z = Math.sin(base[i]) * 6.5;
+    p.x = Math.cos(base[i]) * 2.6;
+    p.z = Math.sin(base[i]) * 2.6;
     p.lastMove = Date.now();
   });
 }
@@ -160,7 +151,7 @@ function resolveCollision(x, z) {
 
 function pickRespawnPos(room, p) {
   const taken = [...room.players.values()].filter(q => q !== p && q.alive);
-  let best = { x: 0, z: 6.5 }, bestScore = -1;
+  let best = { x: 0, z: 2.6 }, bestScore = -1;
   for (let i = 0; i < 16; i++) {
     const a = Math.random() * Math.PI * 2;
     const cand = resolveCollision(Math.cos(a) * 6.2, Math.sin(a) * 6.2);
