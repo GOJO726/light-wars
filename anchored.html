@@ -204,7 +204,7 @@
 
   scene.add(new THREE.AmbientLight(0xffffff, 0.9));
   var dl = new THREE.DirectionalLight(0xffffff, 0.75); dl.position.set(1, 4, 2); scene.add(dl);
-  var pl = new THREE.PointLight(0x66eaff, 30, 20, 2); pl.position.set(0, 4, 0); scene.add(pl);
+  var pl = new THREE.PointLight(0x66eaff, 6, 12, 2); pl.position.set(0, 2.6, 0); arena.add(pl);
 
   var markerRoot = new THREE.Group();
   scene.add(markerRoot);
