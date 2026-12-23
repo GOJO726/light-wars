@@ -303,8 +303,8 @@
   function makeAvatar() {
     var g = new THREE.Group();
     var mat = new THREE.MeshStandardMaterial({ color: 0x1b0d14, emissive: 0xff3ba7, emissiveIntensity: 0.6, metalness: 0.4, roughness: 0.4 });
-    var body = new THREE.Mesh(new THREE.CapsuleGeometry(0.26, 0.62, 4, 12), mat);
-    body.position.y = 1.05; g.add(body);
+    var body = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.9, 14), mat);
+    body.position.y = 1.0; g.add(body);
     var head = new THREE.Mesh(new THREE.SphereGeometry(0.17, 14, 10), mat);
     head.position.y = 1.62; g.add(head);
     var ring = new THREE.Mesh(new THREE.RingGeometry(0.3, 0.4, 24),
