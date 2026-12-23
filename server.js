@@ -18,6 +18,7 @@ const EYE_Y_CROUCH = 0.95;
 const MAX_HP = 500;
 const MOVE_SPEED = 7.2;        // m/s, server-enforced ceiling (sprint 6.8 + tolerance)
 const ARENA_BOUND = ARENA_R - 0.4;
+const PLAYER_GAP = 0.85;      // body radius ~0.42 m each: players cannot overlap
 const BODY_PAD = 0.35;
 const MATCH_MS = 4 * 60 * 1000;
 const KILLS_TO_WIN = 5;
@@ -377,6 +378,20 @@ wss.on('connection', (ws) => {
         if (d > maxStep) { nx = me.x + (dx / d) * maxStep; nz = me.z + (dz / d) * maxStep; }
         const r = resolveCollision(nx, nz);
         me.x = r.x; me.z = r.z;
+        // players cannot occupy the same spot: push both apart, then re-clamp
+        for (const q of room.players.values()) {
+          if (q === me || !q.alive) continue;
+          const ddx = me.x - q.x, ddz = me.z - q.z;
+          const dd = Math.hypot(ddx, ddz);
+          if (dd < PLAYER_GAP && dd > 1e-4) {
+            const push = (PLAYER_GAP - dd) / 2;
+            me.x += (ddx / dd) * push; me.z += (ddz / dd) * push;
+            const qq = resolveCollision(q.x - (ddx / dd) * push, q.z - (ddz / dd) * push);
+            q.x = qq.x; q.z = qq.z;
+          }
+        }
+        const rc = resolveCollision(me.x, me.z);
+        me.x = rc.x; me.z = rc.z;
         break;
       }
       case 'fire':
