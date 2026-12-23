@@ -300,15 +300,14 @@
       sc.src = 'https://docs.opencv.org/4.10.0/opencv.js';
       sc.async = true;
       sc.onerror = function () { reject(new Error('opencv.js failed to load')); };
-      sc.onload = function () {
-        var t0 = Date.now();
-        (function wait() {
-          if (window.cv && window.cv.Mat) return resolve(window.cv);
-          if (Date.now() - t0 > 120000) return reject(new Error('opencv.js timed out'));
-          setTimeout(wait, 250);
-        })();
-      };
       document.head.appendChild(sc);
+      /* the build defines cv early and finishes its wasm later: poll for the runtime */
+      var t0 = Date.now();
+      (function wait() {
+        if (window.cv && window.cv.Mat) return resolve(window.cv);
+        if (Date.now() - t0 > 120000) return reject(new Error('opencv.js timed out'));
+        setTimeout(wait, 250);
+      })();
     });
     return cvLoading;
   }
