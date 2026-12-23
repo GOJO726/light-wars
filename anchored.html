@@ -99,6 +99,11 @@
     <input id="codeIn" maxlength="4" placeholder="CODE" style="width:120px" />
     <button id="joinBtn" class="ghost">JOIN</button>
   </div>
+  <div class="row" style="align-items:center;font:700 12px/1 inherit;letter-spacing:.14em;color:#a8c2d0">
+    MARKER SIZE
+    <input id="msizeIn" type="number" min="5" max="60" step="1" style="width:92px;padding:9px 10px" />
+    CM
+  </div>
   <button id="startAr" class="ghost small">START CAMERA</button>
   <p class="sub" id="menuMsg"></p>
   <p class="sub"><a href="./ar-test.html" style="color:#38f6ff">camera + marker test page</a> &nbsp;·&nbsp; <a href="./" style="color:#38f6ff">classic game</a></p>
@@ -143,7 +148,10 @@
 (function () {
   'use strict';
   var CDN = 'https://cdn.jsdelivr.net/gh/AR-js-org/AR.js@3.4.5/';
-  var MARKER_M = 0.15;               // printed Hiro marker side, metres
+  var MARKER_M = (function () {      // printed Hiro marker side, metres
+    var v = parseFloat(localStorage.getItem('lw.markerM') || '');
+    return (isFinite(v) && v >= 0.05 && v <= 0.6) ? v : 0.15;
+  })();
   var ARENA_R = 4.0;
   var demo = /[?&]demo=1/.test(location.search);
   var demoShift = (function () {
@@ -157,6 +165,10 @@
   var demoY = (function () {
     var m = /[?&]my=([0-9.]+)/.exec(location.search);
     return m ? parseFloat(m[1]) : 120;    // where the fake marker sits vertically
+  })();
+  var demoRot = (function () {
+    var m = /[?&]rot=(-?[0-9.]+)/.exec(location.search);
+    return m ? parseFloat(m[1]) * Math.PI / 180 : 0;
   })();
 
   var el = {};
@@ -364,7 +376,11 @@
     img.onload = function () {
       var paint = function () {
         g.fillStyle = '#2b3138'; g.fillRect(0, 0, 640, 480);
-        g.drawImage(img, 320 - demoSize / 2 + demoShift, demoY, demoSize, demoSize);
+        g.save();
+        g.translate(320 + demoShift, demoY + demoSize / 2);
+        g.rotate(demoRot);
+        g.drawImage(img, -demoSize / 2, -demoSize / 2, demoSize, demoSize);
+        g.restore();
       };
       paint();
       setInterval(paint, 100);      /* keep the stream producing frames */
@@ -808,6 +824,18 @@
   el.mapClose.addEventListener('click', closeMap);
   el.mapBtn.addEventListener('click', openMap);
   el.mapBtn2.addEventListener('click', openMap);
+
+  /* marker size: a Hiro printed at another size, or shown on another phone's screen */
+  var msizeEl = document.getElementById('msizeIn');
+  msizeEl.value = Math.round(MARKER_M * 100);
+  msizeEl.addEventListener('change', function () {
+    var cm = parseFloat(msizeEl.value);
+    if (!isFinite(cm) || cm < 5 || cm > 60) { msizeEl.value = Math.round(MARKER_M * 100); return; }
+    MARKER_M = cm / 100;
+    try { localStorage.setItem('lw.markerM', String(MARKER_M)); } catch (e) {}
+    arena.scale.setScalar(1 / MARKER_M);
+    toast('marker size ' + cm + ' cm');
+  });
 
   /* a small handle for testing from the console; no gameplay uses it */
   window.__aw = { S: S, send: send, pose: poseInRoom, rebuild: buildArena, map: MAP };
