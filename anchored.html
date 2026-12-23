@@ -204,13 +204,14 @@
 
   scene.add(new THREE.AmbientLight(0xffffff, 0.9));
   var dl = new THREE.DirectionalLight(0xffffff, 0.75); dl.position.set(1, 4, 2); scene.add(dl);
-  var pl = new THREE.PointLight(0x66eaff, 6, 12, 2); pl.position.set(0, 2.6, 0); arena.add(pl);
+
 
   var markerRoot = new THREE.Group();
   scene.add(markerRoot);
   var arena = new THREE.Group();          // metres, origin = room centre
   arena.scale.setScalar(1 / MARKER_M);    // marker unit -> metre
   arena.rotation.x = -Math.PI / 2;        // marker +Z points into the floor, so up is -Z
+  var pl = new THREE.PointLight(0x66eaff, 6, 12, 2); pl.position.set(0, 2.6, 0); arena.add(pl);
   markerRoot.add(arena);
 
   var arenaMeshes = { floor: null, walls: [], cover: [], avatars: {}, beams: [] };
