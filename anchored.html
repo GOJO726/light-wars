@@ -350,7 +350,15 @@
     var img = new Image();
     img.crossOrigin = 'anonymous';
     var done = false;
-    img.onload = function () { g.drawImage(img, 200 + demoShift, 120, 240, 240); done = true; };
+    img.onload = function () {
+      var paint = function () {
+        g.fillStyle = '#2b3138'; g.fillRect(0, 0, 640, 480);
+        g.drawImage(img, 200 + demoShift, 120, 240, 240);
+      };
+      paint();
+      setInterval(paint, 100);      /* keep the stream producing frames */
+      done = true;
+    };
     img.src = CDN + 'data/images/hiro.png';
     return new Promise(function (resolve) {
       var tick = setInterval(function () {
@@ -384,6 +392,10 @@
       var v = arSource.domElement;
       v.style.position = 'fixed'; v.style.inset = '0'; v.style.width = '100%'; v.style.height = '100%';
       v.style.objectFit = 'cover'; v.style.zIndex = '1'; v.style.background = '#000';
+      v.muted = true;
+      v.setAttribute('playsinline', '');
+      var pr = v.play();
+      if (pr && pr.catch) pr.catch(function () {});
       onResize();
     }, function (err) {
       setCam('bad', 'blocked - allow the camera');
