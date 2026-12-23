@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" />
+<meta name="theme-color" content="#04060d" />
+<title>LIGHT WARS - AR test</title>
+<style>
+  :root { --cyan:#38f6ff; --mag:#ff3ba7; --ok:#39e58c; --bad:#ff5a5a; }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:#04060d;color:#eaf6ff;
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden;-webkit-tap-highlight-color:transparent}
+  canvas{display:block}
+  #panel{position:fixed;left:10px;right:10px;top:calc(10px + env(safe-area-inset-top));z-index:20;
+    background:rgba(6,12,20,.82);border:1px solid rgba(56,246,255,.35);border-radius:12px;padding:10px 12px;
+    backdrop-filter:blur(6px)}
+  #panel h1{margin:0 0 6px;font-size:12px;letter-spacing:.32em;color:#9fe9f5;font-weight:700}
+  .row{display:flex;align-items:center;gap:8px;font-size:15px;font-weight:700;line-height:1.35;margin:3px 0}
+  .dot{width:11px;height:11px;border-radius:50%;background:#55606c;flex:0 0 auto;box-shadow:0 0 10px currentColor}
+  .ok{color:var(--ok)} .bad{color:var(--bad)} .wait{color:#ffc53b}
+  #note{font-size:11.5px;line-height:1.4;color:#a8c2d0;margin-top:6px}
+  #start{position:fixed;inset:0;z-index:30;display:flex;flex-direction:column;align-items:center;justify-content:center;
+    gap:16px;background:radial-gradient(circle at 50% 40%,#0a1c2b,#04060d 70%);text-align:center;padding:24px}
+  #start h2{margin:0;font-size:22px;letter-spacing:.16em}
+  #start p{margin:0;max-width:32ch;font-size:13px;line-height:1.5;color:#a8c2d0}
+  #go{font:800 17px/1 inherit;letter-spacing:.2em;color:#04060d;background:linear-gradient(180deg,#7df9ff,#22c9e0);
+    border:0;border-radius:999px;padding:18px 34px;box-shadow:0 10px 30px rgba(56,246,255,.35)}
+  #go:active{transform:translateY(1px)}
+  #mwrap{position:fixed;left:0;right:0;bottom:calc(8px + env(safe-area-inset-bottom));z-index:20;text-align:center}
+  #markerBtn{font:700 12px/1 inherit;letter-spacing:.18em;color:#cdeaf5;background:rgba(6,12,20,.8);
+    border:1px solid rgba(56,246,255,.35);border-radius:999px;padding:10px 16px}
+  #marker{position:fixed;inset:0;z-index:40;background:#fff;display:none;align-items:center;justify-content:center}
+  #marker.on{display:flex}
+  #marker img{width:min(86vw,86vh,520px);height:auto;image-rendering:pixelated}
+  #markerClose{position:absolute;top:calc(12px + env(safe-area-inset-top));right:12px;font:700 12px/1 inherit;
+    letter-spacing:.18em;background:#04060d;color:#eaf6ff;border:0;border-radius:999px;padding:12px 16px}
+  .hidden{display:none!important}
+</style>
+</head>
+<body>
+
+<div id="panel">
+  <h1>AR TEST</h1>
+  <div class="row"><span class="dot" id="camDot"></span><span id="camText">CAMERA: starting</span></div>
+  <div class="row"><span class="dot" id="mkDot"></span><span id="mkText">MARKER: waiting</span></div>
+  <div id="note">Point the rear camera at a Hiro marker. No app install, no ARCore.</div>
+</div>
+
+<div id="start">
+  <h2>LIGHT WARS AR TEST</h2>
+  <p>Opens the rear camera and puts a box on a Hiro marker. Nothing is installed.</p>
+  <button id="go">START CAMERA</button>
+  <p id="startMsg" style="color:#ffc53b;min-height:1.5em"></p>
+</div>
+
+<div id="mwrap"><button id="markerBtn">SHOW THE MARKER</button></div>
+
+<div id="marker">
+  <img id="markerImg" alt="Hiro marker" />
+  <button id="markerClose">CLOSE</button>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/AR-js-org/AR.js@3.4.5/three.js/build/ar-threex.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  var CDN = 'https://cdn.jsdelivr.net/gh/AR-js-org/AR.js@3.4.5/';
+  var CAM_PARAMS = CDN + 'data/data/camera_para.dat';
+  var PATTERN = CDN + 'data/data/patt.hiro';
+  var HIRO_IMG = CDN + 'data/images/hiro.png';
+
+  var el = {
+    camDot: document.getElementById('camDot'), camText: document.getElementById('camText'),
+    mkDot: document.getElementById('mkDot'), mkText: document.getElementById('mkText'),
+    start: document.getElementById('start'), go: document.getElementById('go'),
+    startMsg: document.getElementById('startMsg'), note: document.getElementById('note'),
+    marker: document.getElementById('marker'), markerImg: document.getElementById('markerImg'),
+    markerBtn: document.getElementById('markerBtn'), markerClose: document.getElementById('markerClose')
+  };
+
+  var demo = /[?&]demo=1/.test(location.search);
+  var started = false, camOk = false, camFailed = false, tracking = false;
+  var markerRoot = null, arSource = null, arContext = null;
+
+  function setCam(state, text) {
+    camOk = state === 'ok'; camFailed = state === 'bad';
+    el.camDot.className = 'dot ' + (state === 'ok' ? 'ok' : state === 'bad' ? 'bad' : 'wait');
+    el.camText.textContent = 'CAMERA: ' + text;
+    el.camText.className = 'row ' + (state === 'ok' ? 'ok' : state === 'bad' ? 'bad' : 'wait');
+  }
+  function setMarker(on) {
+    tracking = on;
+    el.mkDot.className = 'dot ' + (on ? 'ok' : 'wait');
+    el.mkText.textContent = 'MARKER: ' + (on ? 'TRACKING - box locked on' : 'looking for the Hiro marker');
+    el.mkText.className = 'row ' + (on ? 'ok' : 'wait');
+  }
+
+  /* ---------- three scene ---------- */
+  var scene = new THREE.Scene();
+  var camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
+  var renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setClearColor(0x000000, 0);
+  document.body.appendChild(renderer.domElement);
+
+  scene.add(new THREE.AmbientLight(0xffffff, 0.85));
+  var dl = new THREE.DirectionalLight(0xffffff, 0.7); dl.position.set(1, 3, 2); scene.add(dl);
+
+  var cubeGroup = new THREE.Group();
+  var box = new THREE.Mesh(
+    new THREE.BoxGeometry(0.9, 0.9, 0.9),
+    new THREE.MeshStandardMaterial({ color: 0x38f6ff, emissive: 0x0a4b5e, metalness: 0.35, roughness: 0.35 })
+  );
+  box.position.y = 0.45;
+  cubeGroup.add(box);
+  var base = new THREE.Mesh(
+    new THREE.RingGeometry(0.42, 0.56, 32),
+    new THREE.MeshBasicMaterial({ color: 0xff3ba7, side: THREE.DoubleSide, transparent: true, opacity: 0.9 })
+  );
+  base.rotation.x = -Math.PI / 2; base.position.y = 0.01;
+  cubeGroup.add(base);
+
+  function onResize() {
+    if (!arSource) return;
+    arSource.onResizeElement();
+    arSource.copyElementSizeTo(renderer.domElement);
+    if (arContext && arContext.arController !== null) {
+      arSource.copyElementSizeTo(arContext.arController.canvas);
+    }
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+  }
+  window.addEventListener('resize', onResize);
+
+  /* ---------- demo feed: a synthetic camera with the Hiro marker in frame ---------- */
+  function demoStream() {
+    return new Promise(function (resolve, reject) {
+      var c = document.createElement('canvas');
+      c.width = 640; c.height = 480;
+      var g = c.getContext('2d');
+      g.fillStyle = '#2b3138'; g.fillRect(0, 0, 640, 480);
+      var img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = function () {
+        g.drawImage(img, 190, 110, 260, 260);
+        resolve(c.captureStream(30));
+      };
+      img.onerror = function () { reject(new Error('marker image failed')); };
+      img.src = HIRO_IMG;
+    });
+  }
+
+  /* ---------- boot ---------- */
+  function boot() {
+    if (started) return;
+    started = true;
+    el.start.classList.add('hidden');
+    setCam('wait', 'opening...');
+
+    if (demo) {
+      setCam('wait', 'demo feed (no camera)');
+      el.note.textContent = 'DEMO MODE: the camera is replaced by a generated frame holding the Hiro marker, to prove the tracking pipeline without a real camera.';
+      var origGUM = navigator.mediaDevices && navigator.mediaDevices.getUserMedia
+        ? navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices) : null;
+      navigator.mediaDevices.getUserMedia = function () { return demoStream(); };
+    }
+
+    if (typeof THREEx === 'undefined' || !THREEx.ArToolkitSource) {
+      setCam('bad', 'BLOCKED - the AR library did not load');
+      el.startMsg.textContent = 'The AR library failed to load. Check the connection and reload.';
+      return;
+    }
+
+    arSource = new THREEx.ArToolkitSource({ sourceType: 'webcam' });
+    arSource.init(function onReady() {
+      setCam('ok', demo ? 'DEMO FEED (synthetic)' : 'OPEN');
+      el.startMsg.textContent = '';
+      setTimeout(onResize, 250);
+    }, function onError(err) {
+      setCam('bad', 'BLOCKED - allow the camera, then reload');
+      el.startMsg.textContent = 'The browser refused the camera (' + (err && err.name ? err.name : 'blocked') + '). Tap the padlock, allow Camera, reload.';
+    });
+
+    arContext = new THREEx.ArToolkitContext({
+      cameraParametersUrl: CAM_PARAMS,
+      detectionMode: 'mono',
+      maxDetectionRate: 30,
+      canvasWidth: 640,
+      canvasHeight: 480
+    });
+    arContext.init(function onCompleted() {
+      camera.projectionMatrix.copy(arContext.getProjectionMatrix());
+    });
+
+    markerRoot = new THREE.Group();
+    scene.add(markerRoot);
+    markerRoot.add(cubeGroup);
+    /* eslint-disable no-new */
+    new THREEx.ArMarkerControls(arContext, markerRoot, {
+      type: 'pattern',
+      patternUrl: PATTERN,
+      changeMatrixMode: 'modelViewMatrix'
+    });
+    markerRoot.visible = false;
+  }
+
+  var frames = 0;
+  function animate() {
+    requestAnimationFrame(animate);
+    if (!arSource || arSource.ready === false) return;
+    arContext.update(arSource.domElement);
+    frames++;
+    cubeGroup.rotation.y += 0.02;
+    var on = !!(markerRoot && markerRoot.visible);
+    if (on !== tracking) setMarker(on);
+    /* camera sanity: a live track is what proves the camera actually opened */
+    var v = arSource.domElement;
+    var live = !!(v && v.srcObject && v.srcObject.getVideoTracks && v.srcObject.getVideoTracks().some(function (t) { return t.readyState === 'live'; }));
+    if (live && !camOk && !demo) setCam('ok', 'OPEN');
+    if (!live && !camFailed && frames > 90 && !demo) setCam('bad', 'BLOCKED - allow the camera, then reload');
+    renderer.render(scene, camera);
+  }
+
+  el.go.addEventListener('click', function () {
+    try { boot(); } catch (e) {
+      setCam('bad', 'BLOCKED - ' + (e && e.message ? e.message : 'error'));
+    }
+    animate();
+  });
+
+  el.markerBtn.addEventListener('click', function () {
+    if (!el.markerImg.getAttribute('src')) el.markerImg.src = HIRO_IMG;
+    el.marker.classList.add('on');
+  });
+  el.markerClose.addEventListener('click', function () { el.marker.classList.remove('on'); });
+
+  /* let a link land straight on the camera when the browser allows it */
+  if (/[?&]auto=1/.test(location.search)) { el.go.click(); }
+})();
+</script>
+</body>
+</html>
