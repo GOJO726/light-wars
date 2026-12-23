@@ -185,6 +185,17 @@
       navigator.mediaDevices.getUserMedia = function () { return demoStream(); };
     }
 
+    /* ask for the rear camera explicitly; some browsers otherwise open the selfie camera */
+    if (!demo && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+      var gum = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+      navigator.mediaDevices.getUserMedia = function (constraints) {
+        var v = constraints && constraints.video;
+        if (v && typeof v === 'object' && v.deviceId) return gum(constraints);
+        var want = { audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 640 }, height: { ideal: 480 } } };
+        return gum(want).catch(function () { return gum({ audio: false, video: true }); });
+      };
+    }
+
     if (typeof THREEx === 'undefined' || !THREEx.ArToolkitSource) {
       setCam('bad', 'BLOCKED - the AR library did not load');
       el.startMsg.textContent = 'The AR library failed to load. Check the connection and reload.';
