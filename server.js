@@ -14,16 +14,47 @@ const EYE_Y = 1.5;
 const BODY_R = 0.55;
 const BODY_TOP = 1.85;
 const MAX_HP = 500;
+const MOVE_SPEED = 7.2;        // m/s, server-enforced ceiling (sprint 6.8 + tolerance)
+const ARENA_BOUND = ARENA_R - 0.7;
+const BODY_PAD = 0.45;         // player radius used for pillar collision
 const MATCH_MS = 4 * 60 * 1000;
 const KILLS_TO_WIN = 5;
 const RESPAWN_MS = 2400;
-const TICK_MS = 66;         // ~15 Hz snapshots
+const TICK_MS = 33;         // 30 Hz snapshots
 
 const GUNS = {
-  viper: { dmg: 100, mag: 12, rof: 160, reload: 1300 },
-  onyx:  { dmg: 250, mag: 5,  rof: 750, reload: 2200 },
-  volt:  { dmg: 55,  mag: 24, rof: 85,  reload: 1600 },
+  // dmg per hit, mag, rof ms, reload ms, spread rad, head multiplier, falloff {from m, to mult at 40 m}
+  viper:    { dmg: 100, mag: 12, rof: 160,  reload: 1300, spread: 0.006,  head: 1.5, fall: { from: 30, to: 0.8 } },
+  onyx:     { dmg: 250, mag: 5,  rof: 750,  reload: 2200, spread: 0.004,  head: 1.6 },
+  volt:     { dmg: 42,  mag: 30, rof: 75,   reload: 1700, spread: 0.030,  head: 1.3, fall: { from: 12, to: 0.4 } },
+  breaker:  { dmg: 65,  mag: 6,  rof: 850,  reload: 2600, spread: 0.090,  head: 1.2, pellets: 8, fall: { from: 8, to: 0.25 } },
+  marksman: { dmg: 160, mag: 10, rof: 350,  reload: 1900, spread: 0.004,  head: 1.7, fall: { from: 35, to: 0.7 } },
+  longbow:  { dmg: 400, mag: 4,  rof: 1400, reload: 3200, spread: 0.0015, head: 2.0, scope: true },
 };
+
+function falloff(gun, dist) {
+  if (!gun.fall) return 1;
+  const { from, to } = gun.fall;
+  if (dist <= from) return 1;
+  const k = Math.min(1, (dist - from) / Math.max(1, 40 - from));
+  return 1 + (to - 1) * k;
+}
+
+function spreadDir(d, spread) {
+  if (!spread) return d;
+  const u = Math.random(), v = Math.random();
+  const r = spread * Math.sqrt(u);
+  const th = v * Math.PI * 2;
+  // build a basis around d
+  const up = Math.abs(d.y) > 0.9 ? { x: 1, y: 0, z: 0 } : { x: 0, y: 1, z: 0 };
+  let rx = up.y * d.z - up.z * d.y, ry = up.z * d.x - up.x * d.z, rz = up.x * d.y - up.y * d.x;
+  const rl = Math.hypot(rx, ry, rz) || 1; rx /= rl; ry /= rl; rz /= rl;
+  const ux = d.y * rz - d.z * ry, uy = d.z * rx - d.x * rz, uz = d.x * ry - d.y * rx;
+  const ox = Math.cos(th) * r, oy = Math.sin(th) * r;
+  const out = { x: d.x + rx * ox + ux * oy, y: d.y + ry * ox + uy * oy, z: d.z + rz * ox + uz * oy };
+  const l = Math.hypot(out.x, out.y, out.z) || 1;
+  return { x: out.x / l, y: out.y / l, z: out.z / l };
+}
 
 /* cover: cylinders in world space, symmetric under 60 deg rotation */
 const COVER = [];
@@ -99,31 +130,48 @@ function slotAngles(count) {
   return out;
 }
 
-function spawnAngles(room) {
+function spawnPositions(room) {
   const ids = [...room.players.keys()];
   const base = slotAngles(ids.length);
-  ids.forEach((id, i) => { room.players.get(id).angle = base[i]; });
+  ids.forEach((id, i) => {
+    const p = room.players.get(id);
+    p.x = Math.cos(base[i]) * 6.5;
+    p.z = Math.sin(base[i]) * 6.5;
+    p.lastMove = Date.now();
+  });
 }
 
-function pickRespawnAngle(room, p) {
-  const taken = [...room.players.values()].filter(q => q !== p && q.alive).map(q => q.angle);
-  let best = Math.random() * Math.PI * 2, bestScore = -1;
-  for (let i = 0; i < 12; i++) {
-    const a = Math.random() * Math.PI * 2;
-    let minD = Math.PI;
-    for (const t of taken) {
-      let d = Math.abs(((a - t + Math.PI * 3) % (Math.PI * 2)) - Math.PI);
-      d = Math.PI - d; // angular distance
-      minD = Math.min(minD, Math.abs(((a - t + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI));
+function resolveCollision(x, z) {
+  for (const c of COVER) {
+    const dx = x - c.x, dz = z - c.z;
+    const d = Math.hypot(dx, dz);
+    const min = c.r + BODY_PAD;
+    if (d < min) {
+      if (d < 1e-4) { x = c.x + min; z = c.z; }
+      else { x = c.x + (dx / d) * min; z = c.z + (dz / d) * min; }
     }
-    if (minD > bestScore) { bestScore = minD; best = a; }
+  }
+  const r = Math.hypot(x, z);
+  if (r > ARENA_BOUND) { x = (x / r) * ARENA_BOUND; z = (z / r) * ARENA_BOUND; }
+  return { x, z };
+}
+
+function pickRespawnPos(room, p) {
+  const taken = [...room.players.values()].filter(q => q !== p && q.alive);
+  let best = { x: 0, z: 6.5 }, bestScore = -1;
+  for (let i = 0; i < 16; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const cand = resolveCollision(Math.cos(a) * 6.2, Math.sin(a) * 6.2);
+    let minD = 99;
+    for (const t of taken) minD = Math.min(minD, Math.hypot(t.x - cand.x, t.z - cand.z));
+    if (minD > bestScore) { bestScore = minD; best = cand; }
   }
   return best;
 }
 
 function publicPlayers(room) {
   return [...room.players.values()].map(p => ({
-    id: p.id, name: p.name, angle: p.angle, hp: p.hp, alive: p.alive,
+    id: p.id, name: p.name, x: p.x, z: p.z, hp: p.hp, alive: p.alive,
     kills: p.kills, deaths: p.deaths, gun: p.gun, ready: p.ready, host: p.id === room.hostId,
   }));
 }
@@ -158,10 +206,11 @@ function startMatch(room) {
   room.startedAt = Date.now();
   room.endsAt = room.startedAt + MATCH_MS;
   room.winner = null;
-  spawnAngles(room);
+  spawnPositions(room);
   for (const p of room.players.values()) {
     p.hp = MAX_HP; p.alive = true; p.kills = 0; p.deaths = 0; p.respawnAt = 0;
     p.lastShot = 0; p.ammo = GUNS[p.gun] ? GUNS[p.gun].mag : 12;
+    p.lastMove = Date.now();
   }
   broadcast(room, roomState(room));
   broadcast(room, { t: 'event', kind: 'start', at: Date.now() });
@@ -181,50 +230,80 @@ function resolveShot(room, shooter, lx, ly, lz, now) {
   if (now - shooter.lastShot < gun.rof) return;
   shooter.lastShot = now;
 
-  const o = pos(shooter.angle);
-  const dir = localToWorldDir(shooter.angle, lx, ly, lz);
+  const o = { x: shooter.x, z: shooter.z };
+  const len = Math.hypot(lx, ly, lz) || 1;
+  const aim = { x: lx / len, y: ly / len, z: lz / len };
 
-  let best = Infinity, hitPlayer = null, hitPoint = null;
+  const dmgBy = new Map();     // player -> { dmg, beam, head }
+  let missBeam = null;
+  const pellets = gun.pellets || 1;
 
-  for (const c of COVER) {
-    const t = rayCircle(o.x, o.z, dir.x, dir.z, c.x, c.z, c.r);
-    if (t < best && t > 0.2) {
-      const y = EYE_Y + dir.y * t;
-      if (y >= -0.2 && y <= c.h) { best = t; hitPlayer = null; }
+  for (let i = 0; i < pellets; i++) {
+    const dir = spreadDir(aim, gun.spread);
+    let best = Infinity, hitPlayer = null;
+
+    for (const c of COVER) {
+      const t = rayCircle(o.x, o.z, dir.x, dir.z, c.x, c.z, c.r);
+      if (t < best && t > 0.2) {
+        const y = EYE_Y + dir.y * t;
+        if (y >= -0.2 && y <= c.h) { best = t; hitPlayer = null; }
+      }
+    }
+    for (const p of room.players.values()) {
+      if (p === shooter || !p.alive) continue;
+      const t = rayCircle(o.x, o.z, dir.x, dir.z, p.x, p.z, BODY_R);
+      if (t < best && t > 0.2) {
+        const y = EYE_Y + dir.y * t;
+        if (y >= -0.2 && y <= BODY_TOP) { best = t; hitPlayer = p; }
+      }
+    }
+
+    const beamEnd = { x: o.x + dir.x * Math.min(best, 60), y: EYE_Y + dir.y * Math.min(best, 60), z: o.z + dir.z * Math.min(best, 60) };
+    const beam = [{ x: o.x, y: EYE_Y, z: o.z }, beamEnd];
+
+    if (hitPlayer) {
+      // head sphere test against the ray
+      const headC = { x: hitPlayer.x, y: 1.74, z: hitPlayer.z };
+      const vx = headC.x - o.x, vy = headC.y - EYE_Y, vz = headC.z - o.z;
+      const proj = vx * dir.x + vy * dir.y + vz * dir.z;
+      let head = false;
+      if (proj > 0) {
+        const cx = o.x + dir.x * proj, cy = EYE_Y + dir.y * proj, cz = o.z + dir.z * proj;
+        head = Math.hypot(cx - headC.x, cy - headC.y, cz - headC.z) < 0.17;
+      }
+      const dist = Math.hypot(hitPlayer.x - o.x, hitPlayer.z - o.z);
+      const dmg = Math.round(gun.dmg * (head ? gun.head : 1) * falloff(gun, dist));
+      const cur = dmgBy.get(hitPlayer.id) || { dmg: 0, beam, head: false, target: hitPlayer };
+      cur.dmg += dmg; cur.head = cur.head || head; cur.beam = beam;
+      dmgBy.set(hitPlayer.id, cur);
+    } else if (!missBeam) {
+      missBeam = beam;
     }
   }
-  for (const p of room.players.values()) {
-    if (p === shooter || !p.alive) continue;
-    const pp = pos(p.angle);
-    const t = rayCircle(o.x, o.z, dir.x, dir.z, pp.x, pp.z, BODY_R);
-    if (t < best && t > 0.2) {
-      const y = EYE_Y + dir.y * t;
-      if (y >= -0.2 && y <= BODY_TOP) { best = t; hitPlayer = p; }
-    }
+
+  if (dmgBy.size === 0) {
+    if (missBeam) broadcast(room, { t: 'event', kind: 'shot', by: shooter.id, beam: missBeam });
+    return;
   }
 
-  const end = { x: o.x + dir.x * Math.min(best, 60), y: EYE_Y + dir.y * Math.min(best, 60), z: o.z + dir.z * Math.min(best, 60) };
-  const start = { x: o.x, y: EYE_Y, z: o.z };
-
-  if (hitPlayer) {
-    const dmg = gun.dmg;
-    hitPlayer.hp = Math.max(0, hitPlayer.hp - dmg);
+  for (const [id, info] of dmgBy) {
+    const target = room.players.get(id);
+    if (!target || !target.alive) continue;
+    target.hp = Math.max(0, target.hp - info.dmg);
     broadcast(room, {
       t: 'event', kind: 'hit', by: shooter.id, byName: shooter.name,
-      target: hitPlayer.id, targetName: hitPlayer.name, dmg,
-      hp: hitPlayer.hp, beam: [start, end], shooterAngle: shooter.angle, targetAngle: hitPlayer.angle,
+      target: target.id, targetName: target.name, dmg: info.dmg, head: info.head,
+      hp: target.hp, beam: info.beam, targetX: target.x, targetZ: target.z,
     });
-    if (hitPlayer.hp <= 0) {
-      hitPlayer.alive = false;
-      hitPlayer.deaths++;
-      hitPlayer.respawnAt = now + RESPAWN_MS;
+    if (target.hp <= 0) {
+      target.alive = false;
+      target.deaths++;
+      target.respawnAt = now + RESPAWN_MS;
       shooter.kills++;
-      broadcast(room, { t: 'event', kind: 'kill', by: shooter.id, byName: shooter.name, victim: hitPlayer.id, victimName: hitPlayer.name, kills: shooter.kills });
+      broadcast(room, { t: 'event', kind: 'kill', by: shooter.id, byName: shooter.name, victim: target.id, victimName: target.name, kills: shooter.kills });
       broadcast(room, roomState(room));
       if (shooter.kills >= KILLS_TO_WIN) endMatch(room, shooter.id);
     }
-  } else {
-    broadcast(room, { t: 'event', kind: 'shot', by: shooter.id, beam: [start, end] });
   }
 }
 
@@ -270,10 +349,10 @@ wss.on('connection', (ws) => {
         if (room.phase === 'live') { send(ws, { t: 'error', msg: 'Match already running' }); return; }
       }
       const p = {
-        id: ws.id, ws, name, angle: Math.random() * Math.PI * 2,
+        id: ws.id, ws, name, x: 0, z: 0,
         hp: MAX_HP, alive: true, kills: 0, deaths: 0, ready: false,
         gun: (GUNS[m.gun] ? m.gun : 'viper'), lastShot: 0, respawnAt: 0,
-        ammo: 12, lastPose: 0,
+        ammo: 12, lastMove: now,
       };
       ws.room = room;
       room.players.set(p.id, p);
@@ -292,11 +371,19 @@ wss.on('connection', (ws) => {
       case 'gun':
         if (GUNS[m.gun] && room.phase === 'lobby') { me.gun = m.gun; broadcast(room, roomState(room)); }
         break;
-      case 'pose':
-        if (typeof m.angle === 'number' && isFinite(m.angle)) {
-          me.angle = ((m.angle % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
-        }
+      case 'move': {
+        if (typeof m.x !== 'number' || typeof m.z !== 'number' || !isFinite(m.x) || !isFinite(m.z)) break;
+        const dt = Math.min(0.3, Math.max(0.02, (now - (me.lastMove || now)) / 1000));
+        me.lastMove = now;
+        const dx = m.x - me.x, dz = m.z - me.z;
+        const d = Math.hypot(dx, dz);
+        const maxStep = MOVE_SPEED * dt * 1.25 + 0.15;   // speed ceiling + tolerance
+        let nx = m.x, nz = m.z;
+        if (d > maxStep) { nx = me.x + (dx / d) * maxStep; nz = me.z + (dz / d) * maxStep; }
+        const r = resolveCollision(nx, nz);
+        me.x = r.x; me.z = r.z;
         break;
+      }
       case 'fire':
         if (typeof m.dx === 'number' && typeof m.dy === 'number' && typeof m.dz === 'number') {
           resolveShot(room, me, m.dx, m.dy, m.dz, now);
@@ -335,9 +422,11 @@ setInterval(() => {
       let dirty = false;
       for (const p of room.players.values()) {
         if (!p.alive && p.respawnAt && now >= p.respawnAt) {
-          p.alive = true; p.hp = MAX_HP; p.angle = pickRespawnAngle(room, p); p.respawnAt = 0;
+          const sp = pickRespawnPos(room, p);
+          p.alive = true; p.hp = MAX_HP; p.x = sp.x; p.z = sp.z; p.respawnAt = 0;
+          p.lastMove = now;
           dirty = true;
-          broadcast(room, { t: 'event', kind: 'respawn', id: p.id, angle: p.angle });
+          broadcast(room, { t: 'event', kind: 'respawn', id: p.id, x: p.x, z: p.z });
         }
       }
       if (now >= room.endsAt) {
@@ -352,7 +441,7 @@ setInterval(() => {
       broadcast(room, {
         t: 'snap', now,
         phase: room.phase, endsAt: room.endsAt,
-        players: publicPlayers(room).map(p => ({ id: p.id, angle: p.angle, hp: p.hp, alive: p.alive, kills: p.kills, deaths: p.deaths })),
+        players: publicPlayers(room).map(p => ({ id: p.id, x: p.x, z: p.z, hp: p.hp, alive: p.alive, kills: p.kills, deaths: p.deaths })),
       });
     }
   }
