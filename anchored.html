@@ -146,6 +146,10 @@
   var MARKER_M = 0.15;               // printed Hiro marker side, metres
   var ARENA_R = 4.0;
   var demo = /[?&]demo=1/.test(location.search);
+  var demoShift = (function () {
+    var m = /[?&]shift=(-?[0-9.]+)/.exec(location.search);
+    return m ? parseFloat(m[1]) : 0;      // pixels the fake marker sits off centre
+  })();
 
   var el = {};
   ['camDot','camText','mkDot','mkText','posDot','posText','hud','phase','timer','score','feed','hitmark',
@@ -346,7 +350,7 @@
     var img = new Image();
     img.crossOrigin = 'anonymous';
     var done = false;
-    img.onload = function () { g.drawImage(img, 200, 120, 240, 240); done = true; };
+    img.onload = function () { g.drawImage(img, 200 + demoShift, 120, 240, 240); done = true; };
     img.src = CDN + 'data/images/hiro.png';
     return new Promise(function (resolve) {
       var tick = setInterval(function () {
@@ -777,6 +781,9 @@
   el.mapClose.addEventListener('click', closeMap);
   el.mapBtn.addEventListener('click', openMap);
   el.mapBtn2.addEventListener('click', openMap);
+
+  /* a small handle for testing from the console; no gameplay uses it */
+  window.__aw = { S: S, send: send, pose: poseInRoom, rebuild: buildArena, map: MAP };
 
   /* start on the menu */
   setCam('', 'not started');
