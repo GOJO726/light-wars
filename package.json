@@ -1,0 +1,10 @@
+{
+  "name": "light-wars",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Light Wars - camera + gyro laser tag, no AR",
+  "main": "server.js",
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": ">=18" },
+  "dependencies": { "ws": "^8.18.0" }
+}

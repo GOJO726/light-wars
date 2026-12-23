@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+<meta name="theme-color" content="#04060d" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<title>Light Wars</title>
+<link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <video id="video" autoplay playsinline muted></video>
+  <div id="fallback-bg"></div>
+  <canvas id="gl"></canvas>
+
+  <div id="hud" class="hidden">
+    <div id="topbar">
+      <div id="phase-chip">LIVE</div>
+      <div id="timer">4:00</div>
+      <div id="score">0 : 0</div>
+    </div>
+
+    <div id="crosshair">
+      <span class="ch-dot"></span>
+      <span class="ch-t"></span><span class="ch-b"></span><span class="ch-l"></span><span class="ch-r"></span>
+    </div>
+    <div id="hitmark"></div>
+
+    <div id="killfeed"></div>
+
+    <div id="bottom-left">
+      <div id="hpwrap"><div id="hpbar"><i></i></div><span id="hptext">500</span></div>
+      <div id="ammo">12</div>
+    </div>
+
+    <div id="bottom-right">
+      <button id="aimBtn" class="btn-aim">AIM</button>
+      <button id="fireBtn" class="btn-fire">FIRE</button>
+    </div>
+
+    <div id="move">
+      <button id="leftBtn" class="btn-move">◀</button>
+      <button id="rightBtn" class="btn-move">▶</button>
+    </div>
+
+    <button id="recenterBtn" class="btn-small">⟲ AIM CENTER</button>
+    <button id="leaveBtn" class="btn-small">EXIT</button>
+
+    <div id="dmgflash"></div>
+    <div id="deadOverlay" class="hidden"><span>TAGGED</span><small>respawning…</small></div>
+  </div>
+
+  <div id="menu">
+    <div class="menu-inner">
+      <h1>LIGHT<span>WARS</span></h1>
+      <p class="tag">Laser tag through your camera. Turn your phone to aim. No headset, no markers.</p>
+
+      <label class="field">
+        <span>Your callsign</span>
+        <input id="nameInput" maxlength="14" placeholder="e.g. HALCYON" autocomplete="off" />
+      </label>
+
+      <div class="guns" id="gunPicker">
+        <button class="gun" data-gun="viper">
+          <b>VIPER</b><small>balanced · 5 hits</small>
+        </button>
+        <button class="gun" data-gun="onyx">
+          <b>ONYX</b><small>heavy · 2 hits</small>
+        </button>
+        <button class="gun" data-gun="volt">
+          <b>VOLT</b><small>rapid · 10 hits</small>
+        </button>
+      </div>
+
+      <div class="row">
+        <button id="createBtn" class="primary">CREATE ROOM</button>
+        <button id="soloBtn" class="ghost">PLAY SOLO</button>
+      </div>
+
+      <div class="row joinrow">
+        <input id="codeInput" maxlength="4" placeholder="CODE" autocapitalize="characters" autocomplete="off" />
+        <button id="joinBtn" class="primary small">JOIN</button>
+      </div>
+
+      <p id="menuMsg" class="msg"></p>
+      <p class="fine">Camera is used as your view. Turn the phone to aim; drag to fine-aim. Headphones help.</p>
+    </div>
+  </div>
+
+  <div id="lobby" class="hidden">
+    <div class="lobby-inner">
+      <h2>ROOM <span id="lobbyCode">----</span></h2>
+      <p class="tag">Send this code to your friend. They open the same link and join.</p>
+      <div id="lobbyPlayers"></div>
+      <div class="row">
+        <button id="startBtn" class="primary">START MATCH</button>
+        <button id="copyBtn" class="ghost">COPY LINK</button>
+      </div>
+      <p id="lobbyMsg" class="msg"></p>
+    </div>
+  </div>
+
+  <div id="countdown" class="hidden"><span>3</span></div>
+
+  <div id="podium" class="hidden">
+    <div class="pod-inner">
+      <h2 id="podTitle">MATCH OVER</h2>
+      <div id="podList"></div>
+      <div class="row">
+        <button id="againBtn" class="primary">BACK TO ROOM</button>
+        <button id="podExit" class="ghost">MENU</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="rotateHint" class="hidden">Hold the phone upright, like a gun.</div>
+
+  <script type="importmap">
+    { "imports": { "three": "./three.module.min.js" } }
+  </script>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
