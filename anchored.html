@@ -541,6 +541,7 @@
       renderLobby();
       var me = S.players.filter(function (p) { return p.id === S.myId; })[0];
       if (me) { S.hp = me.hp; S.kills = me.kills; S.deaths = me.deaths; S.alive = me.alive; S.host = !!me.host; }
+      el.startBtn.disabled = !(S.host && S.anchored);
       el.hpfill.style.width = Math.max(0, Math.min(100, (S.hp / 500) * 100)) + '%';
       el.hptext.textContent = Math.round(S.hp);
       el.phase.textContent = m.phase.toUpperCase();
