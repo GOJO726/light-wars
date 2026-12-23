@@ -43,6 +43,11 @@
 
     <div id="stick"><div id="stickKnob"></div></div>
 
+    <div id="walkpad">
+      <button id="fwdBtn" class="btn-walk">▲<small>WALK</small></button>
+      <button id="backBtn" class="btn-walk small">▼</button>
+    </div>
+
     <button id="recenterBtn" class="btn-small">⟲ AIM CENTER</button>
     <button id="settingsBtn" class="btn-small">⚙ SETTINGS</button>
     <button id="leaveBtn" class="btn-small">EXIT</button>
@@ -53,6 +58,14 @@
       <div class="scope-y"></div>
     </div>
     <div id="killconfirm" class="hidden">TAGGED OUT</div>
+    <div id="tagcard" class="hidden">
+      <div class="tc-inner">
+        <div class="tc-top">TAGGED BY</div>
+        <div class="tc-who">—</div>
+        <div class="tc-gun">—</div>
+        <div class="tc-stats"></div>
+      </div>
+    </div>
     <div id="dmgflash"></div>
     <div id="deadOverlay" class="hidden"><span>TAGGED</span><small>respawning…</small></div>
   </div>
@@ -136,6 +149,6 @@
   <script type="importmap">
     { "imports": { "three": "./three.module.min.js" } }
   </script>
-  <script type="module" src="./app7.js"></script>
+  <script type="module" src="./app8.js"></script>
 </body>
 </html>
